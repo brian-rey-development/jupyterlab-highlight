@@ -1,5 +1,6 @@
 import { analyze } from '../analyze';
 import { mayContainSyntax, renderSource } from '../transform';
+import { frontMatterLength, renderedOffset } from '../frontmatter';
 import { RENDERERS } from './helpers';
 
 const render = (source: string) => renderSource(analyze(source));
@@ -46,4 +47,14 @@ describe('render transform', () => {
       );
     }
   );
+});
+
+describe('front matter', () => {
+  it('finds the offset of the rendered part', () => {
+    const text = '---\ntitle: x\n---\n# Body\n';
+    expect(frontMatterLength(text)).toBe(17);
+    expect(renderedOffset(text, '# Body\n')).toBe(17);
+    expect(renderedOffset('# Body\n', '# Body\n')).toBe(0);
+    expect(renderedOffset('# Changed\n', '# Body\n')).toBeNull();
+  });
 });

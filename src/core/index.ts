@@ -25,3 +25,4 @@ export {
 } from './plan/note';
 export { planRecolor } from './plan/recolor';
 export { changedBlocks } from './blocks';
+export { frontMatterLength, renderedOffset } from './frontmatter';
