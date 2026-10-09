@@ -1,0 +1,8 @@
+{
+  "jupyter.lab.shortcuts": [],
+  "title": "jupyterlab-highlight",
+  "description": "jupyterlab-highlight settings.",
+  "type": "object",
+  "properties": {},
+  "additionalProperties": false
+}

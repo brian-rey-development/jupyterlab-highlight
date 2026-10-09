@@ -1,0 +1,92 @@
+[build-system]
+requires = [
+    "hatchling>=1.5.0",
+    "hatch-nodejs-version>=0.3.2",
+    # jupyter-builder requires Python 3.10+. It is only invoked when the
+    # labextension has to be compiled, which never happens when building
+    # from the sdist because the sdist already ships the compiled assets.
+    "jupyter-builder>=1.2.0,<2; python_version >= '3.10'",
+]
+build-backend = "hatchling.build"
+
+[project]
+name = "jupyterlab_highlight"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: Jupyter",
+    "Framework :: Jupyter :: JupyterLab",
+    "Framework :: Jupyter :: JupyterLab :: 4",
+    "Framework :: Jupyter :: JupyterLab :: Extensions",
+    "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Education",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
+dependencies = []
+dynamic = ["version", "description", "authors", "urls", "keywords"]
+
+[project.optional-dependencies]
+dev = [
+    "jupyterlab>=4.0.0,<5",
+    "jupyter-builder>=1.2.0,<2",
+]
+
+[tool.hatch.version]
+source = "nodejs"
+
+[tool.hatch.metadata.hooks.nodejs]
+fields = ["description", "authors", "urls", "keywords"]
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["jupyterlab_highlight/labextension"]
+exclude = [".github", "ui-tests", "docs/images", "node_modules", ".venv*", "coverage", "lib"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"jupyterlab_highlight/labextension" = "share/jupyter/labextensions/jupyterlab-highlight"
+"install.json" = "share/jupyter/labextensions/jupyterlab-highlight/install.json"
+
+[tool.hatch.build.hooks.version]
+path = "jupyterlab_highlight/_version.py"
+
+[tool.hatch.build.hooks.jupyter-builder]
+dependencies = ["hatch-jupyter-builder>=0.5"]
+build-function = "hatch_jupyter_builder.npm_builder"
+ensured-targets = [
+    "jupyterlab_highlight/labextension/static/style.js",
+    "jupyterlab_highlight/labextension/package.json",
+]
+skip-if-exists = ["jupyterlab_highlight/labextension/static/style.js"]
+
+[tool.hatch.build.hooks.jupyter-builder.build-kwargs]
+build_cmd = "build:prod"
+npm = ["pnpm"]
+
+[tool.hatch.build.hooks.jupyter-builder.editable-build-kwargs]
+build_cmd = "install:extension"
+npm = ["pnpm"]
+source_dir = "src"
+build_dir = "jupyterlab_highlight/labextension"
+
+[tool.check-wheel-contents]
+ignore = ["W002"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
