@@ -15,7 +15,7 @@ export default defineConfig([
       '**/*.d.ts',
       '.venv',
       'jupyterlab_highlight',
-      'vitest.config.ts',
+      'vitest.config.mts',
       'ui-tests'
     ]
   },
@@ -68,6 +68,19 @@ export default defineConfig([
       curly: ['error', 'all'],
       eqeqeq: 'error',
       'prefer-arrow-callback': 'error'
+    }
+  },
+  {
+    files: ['src/core/**/*.ts', 'src/dom/**/*.ts'],
+    rules: {
+      'jupyter/no-untranslated-string': 'off'
+    }
+  },
+  {
+    files: ['**/__tests__/**/*.ts'],
+    rules: {
+      'max-lines-per-function': 'off',
+      '@typescript-eslint/naming-convention': 'off'
     }
   },
   prettierRecommended

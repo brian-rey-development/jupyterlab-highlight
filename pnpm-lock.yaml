@@ -72,6 +72,9 @@ importers:
       micromark-extension-gfm:
         specifier: ^3.0.0
         version: 3.0.0
+      micromark-util-normalize-identifier:
+        specifier: ^2.0.1
+        version: 2.0.1
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -124,6 +127,9 @@ importers:
       marked4:
         specifier: npm:marked@^4.3.0
         version: marked@4.3.0
+      micromark:
+        specifier: ^4.0.3
+        version: 4.0.3
       npm-run-all2:
         specifier: ^7.0.1
         version: 7.0.2
