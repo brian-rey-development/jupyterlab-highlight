@@ -1,6 +1,6 @@
 # Integration tests
 
-This folder holds the browser tests of the extension. They are written for the [Playwright](https://playwright.dev/docs/intro) test runner with the [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helpers that ship with JupyterLab, so each test drives a real JupyterLab served by the configuration in [jupyter_server_test_config.py](./jupyter_server_test_config.py). The Playwright settings live in [playwright.config.js](./playwright.config.js), and `tests/fixtures.ts` holds the sample markdown and the helpers that open it as a markdown preview or as notebook cells.
+This folder holds the browser tests of the extension. They are written for the [Playwright](https://playwright.dev/docs/intro) test runner with the [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helpers that ship with JupyterLab, so each test drives a real JupyterLab served by the configuration in [jupyter_server_test_config.py](./jupyter_server_test_config.py). The Playwright settings live in [playwright.config.js](./playwright.config.js), `tests/fixtures.ts` holds the sample markdown and the constants shared by the specs, and `tests/helpers.ts` holds the page helpers that open it as a markdown preview or as notebook cells.
 
 The suite is a separate pnpm project, so its dependencies never leak into the extension bundle. All commands below start at the repository root.
 
@@ -38,9 +38,11 @@ Galata follows the JupyterLab release line, so a run against the oldest supporte
 ```bash
 uv pip install "jupyterlab==4.0.13"
 cd ui-tests
-pnpm add --save-dev @jupyterlab/galata@~5.0.5
+pnpm add --save-dev --config.lockfile=false @jupyterlab/galata@~5.0.5
 pnpm test
 ```
+
+The committed `pnpm-lock.yaml` pins Galata 5.6, so CI installs it with `--frozen-lockfile` for every JupyterLab 4.6 job and resolves Galata 5.0 without a lockfile only for the 4.0 job. Run `git checkout ui-tests/package.json` afterwards to drop the temporary Galata change.
 
 ## Upgrade Playwright
 

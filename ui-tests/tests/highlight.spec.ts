@@ -1,5 +1,12 @@
 import { expect, test } from '@jupyterlab/galata';
-import { BOOK, CONTEXT, STATELESS } from './fixtures';
+import {
+  BOOK,
+  COLOR_LABELS,
+  CONTEXT,
+  MENU_LABELS,
+  SAMPLE,
+  STATELESS
+} from './fixtures';
 import {
   expectDocument,
   hostWith,
@@ -8,7 +15,6 @@ import {
   menuItem,
   openHighlightMenu,
   popover,
-  SAMPLE,
   selectAndChoose,
   selectText,
   SURFACES
@@ -60,11 +66,11 @@ for (const surface of SURFACES) {
         'stateless'
       );
       await openHighlightMenu(page, point);
-      for (const label of ['Key idea', 'Definition', 'Example', 'Confusing']) {
+      for (const label of Object.values(COLOR_LABELS)) {
         await expect(menuItem(page, label)).toBeVisible();
       }
-      await expect(menuItem(page, 'Remove Highlight')).toBeHidden();
-      await menuItem(page, 'Definition').click();
+      await expect(menuItem(page, MENU_LABELS.removeHighlight)).toBeHidden();
+      await menuItem(page, COLOR_LABELS.definition).click();
       await expect(marks(page)).toHaveCount(1);
       await expect(marks(page)).toHaveText('stateless');
       await expectDocument(
@@ -100,7 +106,7 @@ for (const surface of SURFACES) {
       const host = hostWith(page, surface, 'stateless');
       const point = await selectText(host, 'stateless');
       await openHighlightMenu(page, point);
-      await menuItem(page, 'Remove Highlight').click();
+      await menuItem(page, MENU_LABELS.removeHighlight).click();
       await expect(marks(page)).toHaveCount(0);
       await expectDocument(page, path, SAMPLE);
     });
@@ -115,7 +121,7 @@ for (const surface of SURFACES) {
       const host = hostWith(page, surface, 'independent');
       const point = await selectText(host, 'call is');
       await openHighlightMenu(page, point);
-      await menuItem(page, 'Remove Highlight').click();
+      await menuItem(page, MENU_LABELS.removeHighlight).click();
       await expect(marks(page)).toHaveCount(0);
       await expectDocument(page, path, SAMPLE);
     });
@@ -127,7 +133,12 @@ for (const surface of SURFACES) {
       const path = await surface.open(page, tmpPath);
       await highlightText(page, surface, 'deliberate process');
       await expect(marks(page)).toHaveCount(1);
-      await highlightText(page, surface, 'AI Engineering', 'Example');
+      await highlightText(
+        page,
+        surface,
+        'AI Engineering',
+        COLOR_LABELS.example
+      );
       await expect(marks(page)).toHaveCount(2);
       await expectDocument(
         page,
@@ -148,13 +159,20 @@ for (const surface of SURFACES) {
       await highlightText(page, surface, 'stateless');
       await expect(marks(page)).toHaveCount(1);
       await marks(page).click();
-      await popover(page).getByRole('button', { name: 'Definition' }).click();
+      await popover(page)
+        .getByRole('radio', { name: COLOR_LABELS.definition })
+        .click();
+      await popover(page).getByRole('button', { name: 'Save' }).click();
       await expectDocument(
         page,
         path,
         SAMPLE.replace('It is stateless.', 'It is ==green:stateless==.')
       );
-      await popover(page).getByRole('button', { name: 'Key idea' }).click();
+      await marks(page).click();
+      await popover(page)
+        .getByRole('radio', { name: COLOR_LABELS.keyIdea })
+        .click();
+      await popover(page).getByRole('button', { name: 'Save' }).click();
       await expectDocument(
         page,
         path,
@@ -171,13 +189,13 @@ for (const surface of SURFACES) {
         page,
         hostWith(page, surface, 'stateless'),
         'stateless',
-        'Key idea'
+        COLOR_LABELS.keyIdea
       );
       await selectAndChoose(
         page,
         hostWith(page, surface, 'stateless'),
         'stateless',
-        'Key idea'
+        COLOR_LABELS.keyIdea
       );
       await expect(marks(page)).toHaveCount(1);
       await expectDocument(

@@ -1,5 +1,12 @@
 import { expect, test } from '@jupyterlab/galata';
-import { SAMPLE_BLOCKS } from './fixtures';
+import {
+  CLASS_NAMES,
+  COLOR_LABELS,
+  MENU_LABELS,
+  NOTE,
+  SAMPLE,
+  SAMPLE_BLOCKS
+} from './fixtures';
 import {
   ACCEL,
   addNoteTo,
@@ -13,27 +20,26 @@ import {
   openNoteEditor,
   popover,
   popoverField,
-  SAMPLE,
   selectText,
   SURFACES,
   tooltip,
   type ISurface
 } from './helpers';
 
-const NOTE = 'It keeps no memory between calls.';
+const DELETE_BUTTON = /^Remove highlight/;
 const EDITED_NOTE = 'No memory is kept between calls.';
 
 function withNote(surface: ISurface, note: string, color: string): string {
   const definition = `\n[^hl-1]: ${note}\n`;
   const [first, ...rest] = SAMPLE_BLOCKS;
-  const highlighted = first.replace(
-    'It is stateless.',
-    `It is ==${color}:stateless==[^hl-1].`
-  );
-  const blocks = surface.fileName.endsWith('.md')
-    ? [highlighted, ...rest.slice(0, -1), rest[rest.length - 1] + definition]
-    : [highlighted + definition, ...rest];
-  return blocks.join('\n');
+  const blocks = [
+    first.replace('It is stateless.', `It is ==${color}:stateless==[^hl-1].`),
+    ...rest
+  ];
+  const index = surface.definitionBlock === 'first' ? 0 : blocks.length - 1;
+  return blocks
+    .map((block, i) => (i === index ? block + definition : block))
+    .join('\n');
 }
 
 for (const surface of SURFACES) {
@@ -42,7 +48,7 @@ for (const surface of SURFACES) {
       const path = await surface.open(page, tmpPath);
       await highlightText(page, surface, 'stateless');
       await addNoteTo(page, marks(page), NOTE);
-      await expect(marks(page)).toHaveClass(/jp-hl-has-note/);
+      await expect(marks(page)).toHaveClass(new RegExp(CLASS_NAMES.hasNote));
       await expectDocumentMatching(
         page,
         path,
@@ -60,7 +66,7 @@ for (const surface of SURFACES) {
       await popover(page).getByRole('button', { name: 'Save' }).click();
       await expectDocumentMatching(page, path, /\[\^hl-1\]: No memory is kept/);
       await openNoteEditor(page, marks(page));
-      await popover(page).getByRole('button', { name: 'Delete' }).click();
+      await popover(page).getByRole('button', { name: DELETE_BUTTON }).click();
       await page.getByRole('button', { name: 'Remove', exact: true }).click();
       await expect(marks(page)).toHaveCount(0);
       await expectDocument(page, path, SAMPLE);
@@ -102,9 +108,11 @@ for (const surface of SURFACES) {
       const host = hostWith(page, surface, 'stateless');
       const point = await selectText(host, 'stateless');
       await openHighlightMenu(page, point);
-      await chooseFromMenu(page, 'Add Note');
+      await chooseFromMenu(page, MENU_LABELS.addNote);
       await expect(popoverField(page)).toBeFocused();
-      await popover(page).getByRole('button', { name: 'Definition' }).click();
+      await popover(page)
+        .getByRole('radio', { name: COLOR_LABELS.definition })
+        .click();
       await popoverField(page).fill(NOTE);
       await popover(page).getByRole('button', { name: 'Save' }).click();
       await expect(marks(page)).toHaveCount(1);
@@ -119,9 +127,10 @@ for (const surface of SURFACES) {
       const host = hostWith(page, surface, 'stateless');
       const point = await selectText(host, 'stateless');
       await openHighlightMenu(page, point);
-      await chooseFromMenu(page, 'Add Note');
+      await chooseFromMenu(page, MENU_LABELS.addNote);
       await popoverField(page).fill(NOTE);
       await popover(page).getByRole('button', { name: 'Cancel' }).click();
+      await popover(page).getByRole('button', { name: 'Discard' }).click();
       await expect(popover(page)).toHaveCount(0);
       await expect(marks(page)).toHaveCount(0);
       await expectDocument(page, path, SAMPLE);

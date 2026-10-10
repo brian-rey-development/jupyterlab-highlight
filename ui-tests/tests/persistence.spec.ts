@@ -1,7 +1,8 @@
 import { expect, test as base } from '@jupyterlab/galata';
-import { dismissKernelDialog } from './fixtures';
+import { COLOR_LABELS, NOTE } from './fixtures';
 import {
   addNoteTo,
+  dismissKernelDialog,
   expectDocumentMatching,
   highlightText,
   marks,
@@ -19,15 +20,13 @@ const test = base.extend({
   }
 });
 
-const NOTE = 'It keeps no memory between calls.';
-
 for (const surface of SURFACES) {
   test(`a ${surface.name} keeps its highlights and notes after a reload`, async ({
     page,
     tmpPath
   }) => {
     const path = await surface.open(page, tmpPath);
-    await highlightText(page, surface, 'stateless', 'Definition');
+    await highlightText(page, surface, 'stateless', COLOR_LABELS.definition);
     await addNoteTo(page, marks(page), NOTE);
     await expectDocumentMatching(page, path, /\[\^hl-1\]: It keeps no memory/);
 
@@ -35,7 +34,7 @@ for (const surface of SURFACES) {
     await page.reload();
     await page.locator('#jupyterlab-splash').waitFor({ state: 'detached' });
 
-    if (surface.fileName.endsWith('.ipynb')) {
+    if (surface.isNotebook) {
       await dismissKernelDialog(page);
     }
     await expect(marks(page)).toHaveCount(1);

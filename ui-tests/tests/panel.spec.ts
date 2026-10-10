@@ -1,14 +1,22 @@
 import { expect, test } from '@jupyterlab/galata';
-import { ORPHAN_NOTE, SEEDED_BLOCKS, SEEDED_NOTE } from './fixtures';
+import {
+  CLASS_NAMES,
+  COLOR_LABELS,
+  ORPHAN_NOTE,
+  SEEDED_BLOCKS,
+  SEEDED_NOTE
+} from './fixtures';
 import {
   ACCEL,
   expectDocumentMatching,
   marks,
   openPanel,
   panel,
+  panelItems,
   SURFACES
 } from './helpers';
 
+const SEEDED_HIGHLIGHT_COUNT = 3;
 const SHEET_PERMISSIONS = ['clipboard-read', 'clipboard-write'];
 
 for (const surface of SURFACES) {
@@ -19,49 +27,44 @@ for (const surface of SURFACES) {
     });
 
     test('follows a document that was just opened', async ({ page }) => {
-      await expect(panel(page)).not.toContainText('Open a markdown file');
+      await expect(panelItems(page)).toHaveCount(SEEDED_HIGHLIGHT_COUNT);
+      await expect(panelItems(page).first()).toContainText('stateless');
     });
 
     test('lists highlights with colors, notes and orphans', async ({
       page
     }) => {
-      const items = panel(page).locator('div.jp-hl-Panel-section > ul > li');
-      await expect(items).toHaveCount(3);
+      const items = panelItems(page);
+      await expect(items).toHaveCount(SEEDED_HIGHLIGHT_COUNT);
       await expect(items.nth(0)).toContainText('stateless');
-      await expect(items.nth(0)).toContainText('Key idea');
+      await expect(items.nth(0)).toContainText(COLOR_LABELS.keyIdea);
       await expect(items.nth(0)).toContainText(SEEDED_NOTE);
-      await expect(items.nth(1)).toContainText('Definition');
-      await expect(items.nth(2)).toContainText('Example');
+      await expect(items.nth(1)).toContainText(COLOR_LABELS.definition);
+      await expect(items.nth(2)).toContainText(COLOR_LABELS.example);
       await expect(panel(page)).toContainText('Notes without a highlight');
       await expect(panel(page)).toContainText(ORPHAN_NOTE);
     });
 
     test('filters by color', async ({ page }) => {
-      const items = panel(page).locator('div.jp-hl-Panel-section > ul > li');
-      const chip = panel(page).getByRole('button', { name: /^Definition/ });
+      const items = panelItems(page);
+      const chip = panel(page).getByRole('button', {
+        name: new RegExp(`^${COLOR_LABELS.definition}`)
+      });
       await chip.click();
       await expect(chip).toHaveAttribute('aria-pressed', 'true');
       await expect(items).toHaveCount(1);
       await expect(items.first()).toContainText('deliberate process');
       await panel(page).getByRole('button', { name: 'All' }).click();
-      await expect(items).toHaveCount(3);
+      await expect(items).toHaveCount(SEEDED_HIGHLIGHT_COUNT);
     });
 
     test('jumping to a highlight flashes and focuses it', async ({ page }) => {
       await panel(page)
-        .getByRole('button', { name: /deliberate process/ })
+        .getByRole('button', { name: /^deliberate process, / })
         .click();
       const target = marks(page).filter({ hasText: 'deliberate process' });
-      await expect(target).toHaveClass(/jp-hl-flash/);
-    });
-
-    test('jumping to a highlight leaves focus on it', async ({ page }) => {
-      await panel(page)
-        .getByRole('button', { name: /deliberate process/ })
-        .click();
-      await expect(
-        marks(page).filter({ hasText: 'deliberate process' })
-      ).toBeFocused();
+      await expect(target).toHaveClass(new RegExp(CLASS_NAMES.flash));
+      await expect(target).toBeFocused();
     });
 
     test('edits a note inline and saves it to the document', async ({
@@ -71,7 +74,7 @@ for (const surface of SURFACES) {
       const row = panel(page)
         .locator('li')
         .filter({ hasText: 'AI Engineering' });
-      await row.getByRole('button', { name: 'Add note' }).click();
+      await row.getByRole('button', { name: /^Add note/ }).click();
       await row.getByRole('textbox', { name: 'Note' }).fill('Chip Huyen, 2025');
       await page.keyboard.press(`${ACCEL}+Enter`);
       await expect(row).toContainText('Chip Huyen, 2025');
@@ -84,7 +87,11 @@ for (const surface of SURFACES) {
 
     test('deletes an orphaned note', async ({ page, tmpPath }) => {
       const orphan = panel(page).locator('li').filter({ hasText: ORPHAN_NOTE });
-      await orphan.getByRole('button', { name: 'Delete' }).click();
+      await orphan.getByRole('button', { name: /^Delete note/ }).click();
+      await page
+        .locator('.jp-Dialog')
+        .getByRole('button', { name: 'Delete' })
+        .click();
       await expect(panel(page)).not.toContainText(ORPHAN_NOTE);
       await expectDocumentMatching(
         page,

@@ -1,13 +1,19 @@
 import type { IJupyterLabPageFixture } from '@jupyterlab/galata';
-import { expect, Locator } from '@playwright/test';
+import { errors, expect, Locator } from '@playwright/test';
 import {
-  openMarkdownNotebook,
-  openMarkdownPreview,
-  readDocument,
-  SAMPLE_BLOCKS,
-  showMarkdownPreview,
-  showNotebook
+  BLOCK_SEPARATOR,
+  CLASS_NAMES,
+  COLOR_LABELS,
+  COMMAND_IDS,
+  notebookJson,
+  PANEL_ID,
+  SAMPLE_BLOCKS
 } from './fixtures';
+
+export const ACCEL = 'ControlOrMeta';
+
+const KERNEL_DIALOG_APPEAR_MS = 3_000;
+const STATELESS_WORD = 'stateless';
 
 export interface IPoint {
   readonly x: number;
@@ -17,6 +23,8 @@ export interface IPoint {
 export interface ISurface {
   readonly name: string;
   readonly fileName: string;
+  readonly isNotebook: boolean;
+  readonly definitionBlock: 'first' | 'last';
   readonly hosts: string;
   open(
     page: IJupyterLabPageFixture,
@@ -26,36 +34,153 @@ export interface ISurface {
   show(page: IJupyterLabPageFixture, path: string): Promise<void>;
 }
 
-export const SURFACES: readonly ISurface[] = [
-  {
-    name: 'markdown preview',
-    fileName: 'sample.md',
-    hosts: '.jp-MarkdownViewer .jp-RenderedMarkdown',
-    open: async (page, dir, blocks = SAMPLE_BLOCKS) => {
-      const path = `${dir}/sample.md`;
-      await openMarkdownPreview(page, path, blocks.join('\n'));
-      return path;
+interface ICellContent {
+  readonly source: string | string[];
+}
+
+interface IFileContent {
+  readonly content: string | { cells: ICellContent[] };
+}
+
+async function executeCommand(
+  page: IJupyterLabPageFixture,
+  command: string,
+  args: Record<string, string> = {}
+): Promise<void> {
+  await page.evaluate(
+    async ({ id, options }) => {
+      await window.jupyterapp.commands.execute(id, options);
     },
-    show: showMarkdownPreview
-  },
-  {
-    name: 'notebook cell',
-    fileName: 'sample.ipynb',
-    hosts: '.jp-Notebook .jp-MarkdownCell .jp-RenderedMarkdown',
-    open: async (page, dir, blocks = SAMPLE_BLOCKS) => {
-      const path = `${dir}/sample.ipynb`;
-      await openMarkdownNotebook(page, path, blocks);
-      return path;
-    },
-    show: showNotebook
+    { id: command, options: args }
+  );
+}
+
+function cellsText(cells: readonly ICellContent[]): string {
+  return cells
+    .map(cell =>
+      Array.isArray(cell.source) ? cell.source.join('') : cell.source
+    )
+    .join(BLOCK_SEPARATOR);
+}
+
+function fetchModel(
+  page: IJupyterLabPageFixture,
+  path: string
+): Promise<IFileContent | null> {
+  return page.evaluate(
+    async (file): Promise<IFileContent | null> =>
+      window.jupyterapp.serviceManager.contents
+        .get(file, { content: true })
+        .catch(() => null),
+    path
+  );
+}
+
+export async function readDocument(
+  page: IJupyterLabPageFixture,
+  path: string
+): Promise<string> {
+  if (path.endsWith('.ipynb')) {
+    await executeCommand(page, COMMAND_IDS.docmanagerSave);
   }
+  const model = await fetchModel(page, path);
+  if (model === null) {
+    return '';
+  }
+  return typeof model.content === 'string'
+    ? model.content
+    : cellsText(model.content.cells);
+}
+
+export async function showMarkdownPreview(
+  page: IJupyterLabPageFixture,
+  path: string
+): Promise<void> {
+  await executeCommand(page, COMMAND_IDS.markdownViewerOpen, { path });
+  await page
+    .locator('.jp-MarkdownViewer .jp-RenderedMarkdown')
+    .filter({ hasText: STATELESS_WORD })
+    .waitFor();
+}
+
+export async function dismissKernelDialog(
+  page: IJupyterLabPageFixture
+): Promise<void> {
+  const noKernel = page
+    .locator('.jp-Dialog')
+    .getByRole('button', { name: 'No Kernel' });
+  try {
+    await noKernel.waitFor({
+      state: 'visible',
+      timeout: KERNEL_DIALOG_APPEAR_MS
+    });
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) {
+      return;
+    }
+    throw error;
+  }
+  await noKernel.click();
+}
+
+export async function showNotebook(
+  page: IJupyterLabPageFixture,
+  path: string
+): Promise<void> {
+  await page.evaluate(
+    ({ id, file }) => {
+      void window.jupyterapp.commands.execute(id, {
+        path: file,
+        factory: 'Notebook'
+      });
+    },
+    { id: COMMAND_IDS.docmanagerOpen, file: path }
+  );
+  await dismissKernelDialog(page);
+  await page.locator('.jp-MarkdownCell .jp-RenderedMarkdown').first().waitFor();
+}
+
+export const MARKDOWN_SURFACE: ISurface = {
+  name: 'markdown preview',
+  fileName: 'sample.md',
+  isNotebook: false,
+  definitionBlock: 'last',
+  hosts: '.jp-MarkdownViewer .jp-RenderedMarkdown',
+  open: async (page, dir, blocks = SAMPLE_BLOCKS) => {
+    const path = `${dir}/sample.md`;
+    await page.contents.uploadContent(
+      blocks.join(BLOCK_SEPARATOR),
+      'text',
+      path
+    );
+    await showMarkdownPreview(page, path);
+    return path;
+  },
+  show: showMarkdownPreview
+};
+
+export const NOTEBOOK_SURFACE: ISurface = {
+  name: 'notebook cell',
+  fileName: 'sample.ipynb',
+  isNotebook: true,
+  definitionBlock: 'first',
+  hosts: '.jp-Notebook .jp-MarkdownCell .jp-RenderedMarkdown',
+  open: async (page, dir, blocks = SAMPLE_BLOCKS) => {
+    const path = `${dir}/sample.ipynb`;
+    await page.contents.uploadContent(notebookJson(blocks), 'text', path);
+    await showNotebook(page, path);
+    return path;
+  },
+  show: showNotebook
+};
+
+export const SURFACES: readonly ISurface[] = [
+  MARKDOWN_SURFACE,
+  NOTEBOOK_SURFACE
 ];
 
-export const SAMPLE = SAMPLE_BLOCKS.join('\n');
-export const ACCEL = 'ControlOrMeta';
-
 export function marks(page: IJupyterLabPageFixture): Locator {
-  return page.locator('mark.jp-hl');
+  return page.locator(`mark.${CLASS_NAMES.mark}`);
 }
 
 export function hostWith(
@@ -66,48 +191,55 @@ export function hostWith(
   return page.locator(surface.hosts).filter({ hasText: text }).first();
 }
 
+interface ISelectionTarget {
+  readonly needle: string;
+  readonly occurrence: number;
+}
+
+/* eslint-disable max-lines-per-function -- serialized into the page, so its helpers must live inside it */
 export async function selectText(
   scope: Locator,
-  text: string,
+  needle: string,
   occurrence = 0
 ): Promise<IPoint> {
-  return scope.evaluate(
-    (host, [needle, nth]) => {
-      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-      const nodes: Text[] = [];
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        nodes.push(n as Text);
+  const target: ISelectionTarget = { needle, occurrence };
+  return scope.evaluate((host, wanted) => {
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n instanceof Text) {
+        nodes.push(n);
       }
-      const joined = nodes.map(n => n.data).join('');
-      let from = -1;
-      for (let i = 0; i <= Number(nth); i++) {
-        from = joined.indexOf(String(needle), from + 1);
-      }
-      if (from < 0) {
-        throw new Error(`Text not found: ${needle}`);
-      }
-      const locate = (offset: number): [Text, number] => {
-        let seen = 0;
-        for (const node of nodes) {
-          if (offset <= seen + node.data.length) {
-            return [node, offset - seen];
-          }
-          seen += node.data.length;
+    }
+    const joined = nodes.map(n => n.data).join('');
+    let from = -1;
+    for (let i = 0; i <= wanted.occurrence; i++) {
+      from = joined.indexOf(wanted.needle, from + 1);
+    }
+    if (from < 0) {
+      throw new Error(`Text not found: ${wanted.needle}`);
+    }
+    const locate = (offset: number): [Text, number] => {
+      let seen = 0;
+      for (const node of nodes) {
+        if (offset <= seen + node.data.length) {
+          return [node, offset - seen];
         }
-        throw new Error('offset out of range');
-      };
-      const range = document.createRange();
-      range.setStart(...locate(from));
-      range.setEnd(...locate(from + String(needle).length));
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    },
-    [text, occurrence] as const
-  );
+        seen += node.data.length;
+      }
+      throw new Error('offset out of range');
+    };
+    const range = document.createRange();
+    range.setStart(...locate(from));
+    range.setEnd(...locate(from + wanted.needle.length));
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, target);
 }
+/* eslint-enable max-lines-per-function */
 
 export function menuItem(page: IJupyterLabPageFixture, label: string): Locator {
   const labelPattern = new RegExp(`^${label}$`);
@@ -125,7 +257,7 @@ export async function openHighlightMenu(
     .locator('.lm-Menu-item[data-type="submenu"]')
     .filter({ hasText: /^Highlight/ });
   await submenu.hover();
-  await expect(menuItem(page, 'Key idea')).toBeVisible();
+  await expect(menuItem(page, COLOR_LABELS.keyIdea)).toBeVisible();
 }
 
 export async function chooseFromMenu(
@@ -151,7 +283,7 @@ export async function highlightText(
   page: IJupyterLabPageFixture,
   surface: ISurface,
   text: string,
-  label = 'Key idea'
+  label: string = COLOR_LABELS.keyIdea
 ): Promise<void> {
   await selectAndChoose(page, hostWith(page, surface, text), text, label);
 }
@@ -173,7 +305,7 @@ export async function expectDocumentMatching(
 }
 
 export function popover(page: IJupyterLabPageFixture): Locator {
-  return page.locator('.jp-hl-Popover');
+  return page.locator(`.${CLASS_NAMES.popover}`);
 }
 
 export function popoverField(page: IJupyterLabPageFixture): Locator {
@@ -181,19 +313,19 @@ export function popoverField(page: IJupyterLabPageFixture): Locator {
 }
 
 export function tooltip(page: IJupyterLabPageFixture): Locator {
-  return page.locator('.jp-hl-Tooltip');
+  return page.locator(`.${CLASS_NAMES.tooltip}`);
 }
 
 export function panel(page: IJupyterLabPageFixture): Locator {
-  return page.locator('#jp-hl-panel');
+  return page.locator(`#${PANEL_ID}`);
+}
+
+export function panelItems(page: IJupyterLabPageFixture): Locator {
+  return panel(page).locator(`div.${CLASS_NAMES.panelSection} > ul > li`);
 }
 
 export async function openPanel(page: IJupyterLabPageFixture): Promise<void> {
-  await page.evaluate(async () => {
-    await window.jupyterapp.commands.execute(
-      'jupyterlab-highlight:toggle-panel'
-    );
-  });
+  await executeCommand(page, COMMAND_IDS.togglePanel);
   await expect(panel(page)).toBeVisible();
 }
 

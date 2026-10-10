@@ -16,7 +16,9 @@ export default defineConfig([
       '.venv',
       'jupyterlab_highlight',
       'vitest.config.mts',
-      'ui-tests'
+      'ui-tests/node_modules',
+      'ui-tests/playwright-report',
+      'ui-tests/test-results'
     ]
   },
   js.configs.recommended,
@@ -36,7 +38,7 @@ export default defineConfig([
         ...globals.node
       },
       parserOptions: {
-        project: 'tsconfig.test.json',
+        project: ['tsconfig.test.json', 'ui-tests/tsconfig.json'],
         sourceType: 'module'
       }
     },
@@ -54,9 +56,14 @@ export default defineConfig([
       ],
       '@typescript-eslint/no-unused-vars': ['error', { args: 'none' }],
       'max-lines-per-function': [
-        'warn',
-        { max: 25, skipBlankLines: true, skipComments: true }
+        'error',
+        { max: 20, skipBlankLines: true, skipComments: true }
       ],
+      '@typescript-eslint/consistent-type-assertions': [
+        'error',
+        { assertionStyle: 'never' }
+      ],
+      '@typescript-eslint/no-non-null-assertion': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-namespace': 'off',
       '@typescript-eslint/no-use-before-define': 'off',
@@ -82,6 +89,14 @@ export default defineConfig([
       'max-lines-per-function': 'off',
       '@typescript-eslint/naming-convention': 'off'
     }
+  },
+  {
+    files: ['ui-tests/tests/**/*.ts'],
+    rules: { 'jupyter/no-untranslated-string': 'off' }
+  },
+  {
+    files: ['ui-tests/tests/**/*.spec.ts'],
+    rules: { 'max-lines-per-function': 'off' }
   },
   prettierRecommended
 ]);
