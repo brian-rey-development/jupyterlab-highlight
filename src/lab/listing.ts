@@ -1,7 +1,8 @@
-import { DEFAULT_COLOR, IAnalysis, IHighlight } from '../core';
+import { IAnalysis, IHighlight, mayContainSyntax } from '../core';
 import type { IHighlightInfo } from '../tokens';
-import { ISegment, textSegment } from './selection';
-import type { IDocumentAdapter } from './sources';
+import type { RenderedHosts } from './hosts';
+import { ISegment, segmentOrNull, textSegment } from './selection';
+import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
 export function highlightInfo(
   path: string,
@@ -46,15 +47,40 @@ export function touchedHighlights(
   );
 }
 
+function sourceHighlights(
+  path: string,
+  source: IMarkdownSource,
+  defaultColor: string,
+  hosts: RenderedHosts
+): IHighlightInfo[] {
+  if (!mayContainSyntax(source.text())) {
+    return [];
+  }
+  return segmentHighlights(path, textSegment(source, hosts), defaultColor);
+}
+
 export function listHighlights(
   adapter: IDocumentAdapter,
-  defaultColor: string = DEFAULT_COLOR
+  defaultColor: string,
+  hosts: RenderedHosts
 ): IHighlightInfo[] {
   return adapter
     .sources()
     .flatMap(source =>
-      segmentHighlights(adapter.path, textSegment(source), defaultColor)
+      sourceHighlights(adapter.path, source, defaultColor, hosts)
     );
+}
+
+export function skippedSources(
+  adapter: IDocumentAdapter,
+  hosts: RenderedHosts
+): number {
+  return adapter
+    .sources()
+    .filter(
+      source =>
+        mayContainSyntax(source.text()) && segmentOrNull(source, hosts) === null
+    ).length;
 }
 
 export function noteOf(analysis: IAnalysis, index: number): string {

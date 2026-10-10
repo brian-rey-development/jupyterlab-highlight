@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import './polyfill';
+import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { nullTranslator } from '@jupyterlab/translation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HighlightActions } from '../actions';
+import { RenderedHosts } from '../hosts';
 import { DEFAULT_SETTINGS } from '../settings';
 import { ICapture, ISegment, textSegment } from '../selection';
 import { fakeAdapter, fakeSource, IFakeSource } from './fakes';
@@ -25,10 +27,15 @@ vi.mock('@jupyterlab/rendermime', () => ({
 
 const trans = nullTranslator.load('jupyterlab_highlight');
 
-function create(settings = DEFAULT_SETTINGS) {
+const hosts = new RenderedHosts(() => undefined);
+
+function create(
+  settings = DEFAULT_SETTINGS,
+  markdownParser: IRenderMime.IMarkdownParser | null = null
+) {
   const emit = vi.fn();
   const actions = new HighlightActions({
-    rendermime: { markdownParser: null },
+    rendermime: { markdownParser },
     trans,
     settings: () => settings,
     emit
@@ -43,7 +50,7 @@ function selecting(
 ): ISegment {
   const start = source.value.indexOf(phrase);
   const range = { start, end: start + phrase.length };
-  return { ...textSegment(source), range, touched };
+  return { ...textSegment(source, hosts), range, touched };
 }
 
 function captureOf(
@@ -227,7 +234,7 @@ describe('HighlightActions.remove', () => {
 describe('HighlightActions note edits', () => {
   it('treats an unchanged note as done without a notification', async () => {
     const source = fakeSource('==x==[^hl-1]\n\n[^hl-1]: same\n');
-    const segment = textSegment(source);
+    const segment = textSegment(source, hosts);
     const { actions, emit } = create();
     const done = await actions.setNote(
       fakeAdapter([source]),
@@ -246,11 +253,187 @@ describe('HighlightActions note edits', () => {
     const { actions } = create();
     const done = await actions.recolor(
       fakeAdapter([source]),
-      textSegment(source),
+      textSegment(source, hosts),
       0,
       'green'
     );
     expect(done).toBe(true);
     expect(mocks.warning).not.toHaveBeenCalled();
+  });
+});
+
+function gatedParser() {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const parser: IRenderMime.IMarkdownParser = {
+    render: async markdown => {
+      await gate;
+      return markdown;
+    }
+  };
+  return { parser, release };
+}
+
+describe('HighlightActions overlapping runs', () => {
+  it('refuses the second action planned on the same snapshot', async () => {
+    const source = fakeSource('hello world');
+    const adapter = fakeAdapter([source]);
+    const { parser, release } = gatedParser();
+    const { actions } = create(DEFAULT_SETTINGS, parser);
+    const first = actions.highlight(
+      captureOf(adapter, [selecting(source, 'hello')]),
+      'green'
+    );
+    const second = actions.highlight(
+      captureOf(adapter, [selecting(source, 'world')]),
+      'pink'
+    );
+    release();
+    expect([await first, await second]).toEqual([true, false]);
+    expect(source.value).toBe('==green:hello== world');
+    expect(mocks.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses when the text changes while the parser is working', async () => {
+    const source = fakeSource('hello world');
+    const { parser, release } = gatedParser();
+    const { actions, emit } = create(DEFAULT_SETTINGS, parser);
+    const pending = actions.highlight(
+      captureOf(fakeAdapter([source]), [selecting(source, 'hello')]),
+      'green'
+    );
+    source.value = 'hello there';
+    release();
+    expect(await pending).toBe(false);
+    expect(source.applied).toHaveLength(0);
+    expect(emit).not.toHaveBeenCalled();
+  });
+});
+
+describe('HighlightActions render check', () => {
+  it('refuses a change the parser renders differently', async () => {
+    const source = fakeSource('hello world');
+    let calls = 0;
+    const parser: IRenderMime.IMarkdownParser = {
+      render: async () => `render ${(calls += 1)}`
+    };
+    const { actions } = create(DEFAULT_SETTINGS, parser);
+    const done = await actions.highlight(
+      captureOf(fakeAdapter([source]), [selecting(source, 'hello')]),
+      'green'
+    );
+    expect(done).toBe(false);
+    expect(source.applied).toHaveLength(0);
+    expect(mocks.warning).toHaveBeenCalledWith(
+      expect.stringContaining('render differently'),
+      expect.anything()
+    );
+  });
+
+  it('reports a parser failure as its own problem', async () => {
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const source = fakeSource('hello world');
+    const parser: IRenderMime.IMarkdownParser = {
+      render: () => Promise.reject(new Error('boom'))
+    };
+    const { actions } = create(DEFAULT_SETTINGS, parser);
+    const done = await actions.highlight(
+      captureOf(fakeAdapter([source]), [selecting(source, 'hello')]),
+      'green'
+    );
+    expect(done).toBe(false);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(mocks.warning).toHaveBeenCalledWith(
+      expect.stringContaining('renderer failed'),
+      expect.anything()
+    );
+    error.mockRestore();
+  });
+});
+
+describe('HighlightActions multi cell highlight', () => {
+  it('takes the cells that change when another is already that color', async () => {
+    const fresh = fakeSource('alpha', 0, true);
+    const done = fakeSource('==green:beta==', 1, true);
+    const segments = [selecting(fresh, 'alpha'), selecting(done, 'beta', [0])];
+    const adapter = fakeAdapter([fresh, done], { isNotebook: true });
+    const { actions } = create();
+    expect(await actions.highlight(captureOf(adapter, segments), 'green')).toBe(
+      true
+    );
+    expect(fresh.value).toBe('==green:alpha==');
+    expect(done.applied).toHaveLength(0);
+  });
+
+  it('reports unchanged when every cell already has the color', async () => {
+    const done = fakeSource('==green:beta==', 0, true);
+    const adapter = fakeAdapter([done], { isNotebook: true });
+    const { actions } = create();
+    const capture = captureOf(adapter, [selecting(done, 'beta', [0])]);
+    expect(await actions.highlight(capture, 'green')).toBe(false);
+    expect(mocks.warning).toHaveBeenCalledWith(
+      expect.stringContaining('already has this color'),
+      expect.anything()
+    );
+  });
+});
+
+describe('HighlightActions locked cells', () => {
+  it('never rewrites a cell that is not editable', async () => {
+    const locked = fakeSource('hello', 0, true);
+    locked.editable = false;
+    const adapter = fakeAdapter([locked], { isNotebook: true });
+    const { actions } = create();
+    const capture = captureOf(adapter, [selecting(locked, 'hello')]);
+    expect(await actions.highlight(capture, 'green')).toBe(false);
+    expect(locked.applied).toHaveLength(0);
+    expect(mocks.warning).toHaveBeenCalledWith(
+      expect.stringContaining('locked'),
+      expect.anything()
+    );
+  });
+});
+
+describe('HighlightActions notes', () => {
+  it('makes a plain highlight from an empty note without complaining', async () => {
+    const source = fakeSource('hello world');
+    const { actions } = create();
+    const segment = textSegment(source, hosts);
+    const range = { start: 0, end: 5 };
+    const adapter = fakeAdapter([source]);
+    expect(
+      await actions.highlightWithNote(adapter, segment, range, 'green', '')
+    ).toBe(true);
+    expect(source.value).toBe('==green:hello== world');
+    expect(mocks.warning).not.toHaveBeenCalled();
+  });
+
+  it('recolors and sets the note in one step', async () => {
+    const source = fakeSource('==x==');
+    const { actions } = create();
+    const done = await actions.recolorWithNote(
+      fakeAdapter([source]),
+      textSegment(source, hosts),
+      0,
+      'green',
+      'why'
+    );
+    expect(done).toBe(true);
+    expect(source.value).toContain('==green:x==');
+    expect(source.value).toContain('why');
+    expect(source.applied).toHaveLength(1);
+  });
+
+  it('asks with Cancel as the default button', async () => {
+    mocks.showDialog.mockResolvedValue({ button: { accept: true } });
+    const { actions } = create();
+    expect(await actions.confirmDeleteNote()).toBe(true);
+    expect(mocks.showDialog).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultButton: 0 })
+    );
   });
 });

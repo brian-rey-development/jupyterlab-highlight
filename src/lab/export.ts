@@ -1,26 +1,26 @@
-import {
-  Clipboard,
-  Dialog,
-  Notification,
-  showDialog
-} from '@jupyterlab/apputils';
+import { Clipboard, Notification } from '@jupyterlab/apputils';
 import { PathExt } from '@jupyterlab/coreutils';
 import type { TranslationBundle } from '@jupyterlab/translation';
-import { IPaletteEntry, IStudyItem, studySheet } from '../core';
+import { IStudyItem, labelOf, studySheet } from '../core';
 import type { IHighlightInfo } from '../tokens';
-import { listHighlights } from './listing';
-import type { IHighlightSettings } from './settings';
+import { confirm, replaceFileText } from './confirm';
+import { NOTIFICATION_MS } from './constants';
+import type { RenderedHosts } from './hosts';
+import { listHighlights, skippedSources } from './listing';
+import type { IPaletteSource, ISettingsSource } from './settings';
 import type { IDocumentAdapter } from './sources';
 
 const SHEET_SUFFIX = '-highlights.md';
-const NOTIFICATION_MS = 4000;
+const NOT_FOUND = 404;
+const MARKER_PREFIX = '<!-- jupyterlab-highlight study sheet of ';
+const MARKER_SUFFIX = ' -->';
+const DASH = /-/g;
 
 export interface IExporter {
   copy(adapter: IDocumentAdapter): Promise<void>;
   save(adapter: IDocumentAdapter): Promise<void>;
 }
 
-/** The slice of the document manager the exporter needs. */
 export interface IExportHost {
   openOrReveal(path: string): unknown;
   readonly services: {
@@ -37,11 +37,15 @@ export interface IExportHost {
   };
 }
 
-export interface IExporterDeps {
+export interface IExporterDeps extends ISettingsSource, IPaletteSource {
   readonly docManager: IExportHost;
+  readonly hosts: RenderedHosts;
   readonly trans: TranslationBundle;
-  settings(): IHighlightSettings;
-  palette(): readonly IPaletteEntry[];
+}
+
+interface IBuiltSheet {
+  readonly sheet: string;
+  readonly skipped: number;
 }
 
 /**
@@ -56,48 +60,107 @@ export function sheetPath(documentPath: string, qualified = false): string {
   return PathExt.join(PathExt.dirname(documentPath), name);
 }
 
+/**
+ * First line of a saved sheet, independent of the interface language. The
+ * name is percent encoded, dashes included, so it cannot end the comment.
+ */
+export function sheetMarker(documentPath: string): string {
+  const name = encodeURIComponent(PathExt.basename(documentPath));
+  return `${MARKER_PREFIX}${name.replace(DASH, '%2D')}${MARKER_SUFFIX}`;
+}
+
+function isNotFound(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'response' in error &&
+    typeof error.response === 'object' &&
+    error.response !== null &&
+    'status' in error.response &&
+    error.response.status === NOT_FOUND
+  );
+}
+
 export class StudySheetExporter implements IExporter {
+  private readonly _saving = new WeakSet<IDocumentAdapter>();
+
   constructor(private readonly _deps: IExporterDeps) {}
 
   async copy(adapter: IDocumentAdapter): Promise<void> {
     const { trans } = this._deps;
     try {
-      Clipboard.copyToSystem(this.sheetFor(adapter));
-      this._notify(trans.__('Highlights copied to the clipboard.'));
+      const { sheet, skipped } = this._build(adapter);
+      Clipboard.copyToSystem(sheet);
+      this._notify(trans.__('Study sheet copied to the clipboard.'));
+      this._warnSkipped(skipped);
     } catch (error) {
-      this._fail(trans.__('Could not copy the highlights.'), error);
+      this._fail(trans.__('Could not copy the study sheet.'), error);
     }
   }
 
   async save(adapter: IDocumentAdapter): Promise<void> {
+    if (this._saving.has(adapter)) {
+      return;
+    }
+    this._saving.add(adapter);
     try {
       await this._save(adapter);
     } catch (error) {
-      const message = this._deps.trans.__('Could not save the highlights.');
+      const message = this._deps.trans.__('Could not save the study sheet.');
       this._fail(message, error);
+    } finally {
+      this._saving.delete(adapter);
     }
   }
 
   sheetFor(adapter: IDocumentAdapter): string {
-    const { trans } = this._deps;
+    return this._build(adapter).sheet;
+  }
+
+  private _build(adapter: IDocumentAdapter): IBuiltSheet {
+    const { trans, hosts } = this._deps;
     const defaultColor = this._deps.settings().defaultColor;
-    const items = listHighlights(adapter, defaultColor).map(info =>
+    const items = listHighlights(adapter, defaultColor, hosts).map(info =>
       this._item(adapter, info)
     );
-    return studySheet({
+    const skipped = skippedSources(adapter, hosts);
+    const sheet = studySheet({
       title: this._title(adapter),
       defaultColor,
       items,
       emptyText: trans.__('This document has no highlights yet.')
     });
+    return {
+      sheet: skipped > 0 ? this._withNote(sheet, skipped) : sheet,
+      skipped
+    };
+  }
+
+  private _withNote(sheet: string, skipped: number): string {
+    return `${sheet}\n> ${this._skippedText(skipped)}\n`;
+  }
+
+  private _skippedText(skipped: number): string {
+    return this._deps.trans._n(
+      '%1 section was too large to analyze and is missing from this sheet.',
+      '%1 sections were too large to analyze and are missing from this sheet.',
+      skipped
+    );
+  }
+
+  private _warnSkipped(skipped: number): void {
+    if (skipped > 0) {
+      Notification.warning(this._skippedText(skipped), {
+        autoClose: NOTIFICATION_MS
+      });
+    }
   }
 
   private _item(adapter: IDocumentAdapter, info: IHighlightInfo): IStudyItem {
-    const entry = this._deps.palette().find(e => e.name === info.color);
     return {
       markdown: info.markdown,
       color: info.color,
-      label: entry?.label ?? info.color,
+      label: labelOf(this._deps.palette(), info.color),
       note: info.note,
       location: adapter.isNotebook
         ? this._deps.trans.__('cell %1', info.sourceIndex + 1)
@@ -111,13 +174,15 @@ export class StudySheetExporter implements IExporter {
     if (path === null) {
       return;
     }
+    const { sheet, skipped } = this._build(adapter);
     await docManager.services.contents.save(path, {
       type: 'file',
       format: 'text',
-      content: this.sheetFor(adapter)
+      content: `${sheetMarker(adapter.path)}\n${sheet}`
     });
     docManager.openOrReveal(path);
-    this._notify(trans.__('Highlights saved to %1.', path));
+    this._notify(trans.__('Study sheet saved to %1.', path));
+    this._warnSkipped(skipped);
   }
 
   private async _target(adapter: IDocumentAdapter): Promise<string | null> {
@@ -130,7 +195,8 @@ export class StudySheetExporter implements IExporter {
     if (path !== plain && !(await this._exists(path))) {
       return path;
     }
-    return (await this._confirmReplace(path)) ? path : null;
+    const text = replaceFileText(this._deps.trans, path);
+    return (await confirm(text)) ? path : null;
   }
 
   private async _exists(path: string): Promise<boolean> {
@@ -138,8 +204,11 @@ export class StudySheetExporter implements IExporter {
     try {
       await contents.get(path, { content: false });
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      if (isNotFound(error)) {
+        return false;
+      }
+      throw error;
     }
   }
 
@@ -148,37 +217,20 @@ export class StudySheetExporter implements IExporter {
     adapter: IDocumentAdapter
   ): Promise<boolean> {
     const { contents } = this._deps.docManager.services;
-    const found = await contents.get(path, {
+    const { content } = await contents.get(path, {
       content: true,
       type: 'file',
       format: 'text'
     });
-    const { content } = found;
     return (
-      typeof content === 'string' && content.startsWith(this._heading(adapter))
+      typeof content === 'string' &&
+      content.startsWith(sheetMarker(adapter.path))
     );
-  }
-
-  private _heading(adapter: IDocumentAdapter): string {
-    return `# ${this._title(adapter)}`;
   }
 
   private _title(adapter: IDocumentAdapter): string {
     const name = PathExt.basename(adapter.path);
     return this._deps.trans.__('Highlights of %1', name);
-  }
-
-  private async _confirmReplace(path: string): Promise<boolean> {
-    const { trans } = this._deps;
-    const result = await showDialog({
-      title: trans.__('Replace existing file?'),
-      body: trans.__('%1 already exists. Replace it with the new sheet?', path),
-      buttons: [
-        Dialog.cancelButton(),
-        Dialog.warnButton({ label: trans.__('Replace') })
-      ]
-    });
-    return result.button.accept;
   }
 
   private _fail(message: string, error: unknown): void {

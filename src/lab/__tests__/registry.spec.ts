@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
 import './polyfill';
-import { Widget } from '@lumino/widgets';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PALETTE } from '../../core';
 import { HighlightRegistry } from '../registry';
-import { textSegment } from '../selection';
 import { DEFAULT_SETTINGS } from '../settings';
-import { fakeAdapter, fakeSource } from './fakes';
-import type { ICapture } from '../selection';
 
 const TEAL = 'Teal';
 
@@ -19,14 +15,8 @@ const CUSTOM = {
   pattern: 'none'
 } as const;
 
-function create(
-  adapters = new Map<Widget, ReturnType<typeof fakeAdapter>>(),
-  activeCapture: () => ICapture | null = () => null
-) {
-  return new HighlightRegistry({
-    adapterOf: widget => adapters.get(widget) ?? null,
-    activeCapture
-  });
+function create() {
+  return new HighlightRegistry();
 }
 
 function silenceWarnings() {
@@ -138,30 +128,53 @@ describe('HighlightRegistry menu actions', () => {
   });
 });
 
-describe('HighlightRegistry documents', () => {
-  it('returns no highlights for unknown widgets', () => {
-    expect(create().highlightsOf(new Widget())).toEqual([]);
+describe('HighlightRegistry after dispose', () => {
+  it('makes disposers idempotent and silent', () => {
+    const registry = create();
+    const listener = vi.fn();
+    const action = registry.addMenuAction({ command: 'x' });
+    const color = registry.addColor(CUSTOM);
+    registry.stateChanged.connect(listener);
+    registry.dispose();
+    action.dispose();
+    action.dispose();
+    color.dispose();
+    expect(listener).not.toHaveBeenCalled();
+    expect(registry.menuActions).toEqual([]);
   });
 
-  it('lists the highlights of a tracked widget', () => {
-    const widget = new Widget();
-    const adapter = fakeAdapter([fakeSource('==x==')]);
-    const registry = create(new Map([[widget, adapter]]));
-    expect(registry.highlightsOf(widget).map(h => h.text)).toEqual(['x']);
+  it('rejects colors and actions added afterwards', () => {
+    const warn = silenceWarnings();
+    const registry = create();
+    registry.dispose();
+    registry.addColor(CUSTOM).dispose();
+    registry.addMenuAction({ command: 'late' }).dispose();
+    expect(registry.palette).toEqual(DEFAULT_PALETTE);
+    expect(registry.menuActions).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
-  it('reports the active capture with the highlights it touches', () => {
-    const adapter = fakeAdapter([fakeSource('==x== y')]);
-    const segment = { ...textSegment(adapter.sources()[0]), touched: [0] };
-    const capture = { adapter, segments: [segment], text: 'x', failure: null };
-    let active: ICapture | null = capture;
-    const registry = create(undefined, () => active);
-    expect(registry.currentSelection()).toMatchObject({
-      path: 'notes/doc.md',
-      text: 'x',
-      highlights: [{ text: 'x' }]
-    });
-    active = null;
-    expect(registry.currentSelection()).toBeNull();
+  it('removes an action disposed twice only once while alive', () => {
+    const registry = create();
+    const listener = vi.fn();
+    const handle = registry.addMenuAction({ command: 'x' });
+    registry.stateChanged.connect(listener);
+    handle.dispose();
+    handle.dispose();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('HighlightRegistry shadow warnings', () => {
+  it('warns about a shadowed name once, not on every settings change', () => {
+    const warn = silenceWarnings();
+    const registry = create();
+    registry.addColor(CUSTOM);
+    const palette = [...DEFAULT_PALETTE, { ...CUSTOM, color: '#111111' }];
+    registry.updateSettings({ ...DEFAULT_SETTINGS, palette });
+    registry.updateSettings({ ...DEFAULT_SETTINGS, palette, tooltipDelay: 20 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

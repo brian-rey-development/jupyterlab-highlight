@@ -1,11 +1,16 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
 import type { FailureReason } from '../core';
 
-/** Reasons the selection could not be turned into a source range. */
 export type CaptureFailure =
   'no-selection' | 'not-rendered' | 'stale' | 'unmapped' | 'parser-mismatch';
 
-export type Problem = FailureReason | CaptureFailure | 'read-only';
+export type Problem =
+  | FailureReason
+  | CaptureFailure
+  | 'read-only'
+  | 'locked'
+  | 'parser-error'
+  | 'jump-failed';
 
 type SelectionProblem =
   | 'no-selection'
@@ -22,7 +27,8 @@ type HighlightProblem =
   | 'unknown-highlight'
   | 'unchanged';
 type StateProblem =
-  'stale' | 'not-rendered' | 'invalid-color' | 'invalid-label' | 'read-only';
+  'stale' | 'not-rendered' | 'jump-failed' | 'invalid-color' | 'invalid-label';
+type RefusalProblem = 'read-only' | 'locked' | 'parser-error';
 
 function selectionMessages(
   trans: TranslationBundle
@@ -82,13 +88,27 @@ function stateMessages(trans: TranslationBundle): Record<StateProblem, string> {
     'not-rendered': trans.__(
       'Render the markdown first, then select text in the rendered view.'
     ),
+    'jump-failed': trans.__(
+      'The highlight could not be found in the rendered view. Render the markdown and try again.'
+    ),
     'invalid-color': trans.__(
       'That color is not in the palette. Check Settings > Highlight > Palette.'
     ),
     'invalid-label': trans.__(
       'The note label prefix in the settings is not valid.'
-    ),
-    'read-only': trans.__('This document is read-only.')
+    )
+  };
+}
+
+function refusalMessages(
+  trans: TranslationBundle
+): Record<RefusalProblem, string> {
+  return {
+    'read-only': trans.__('This document is read-only.'),
+    locked: trans.__('This cell is locked and cannot be edited.'),
+    'parser-error': trans.__(
+      'The markdown renderer failed while checking this change, so it was not applied.'
+    )
   };
 }
 
@@ -97,11 +117,11 @@ function problemMessages(trans: TranslationBundle): Record<Problem, string> {
     ...selectionMessages(trans),
     ...contentMessages(trans),
     ...highlightMessages(trans),
-    ...stateMessages(trans)
+    ...stateMessages(trans),
+    ...refusalMessages(trans)
   };
 }
 
-/** One precise, translated sentence per reason. The document is untouched. */
 export function problemMessage(
   trans: TranslationBundle,
   problem: Problem

@@ -60,7 +60,7 @@ export const KEYS = {
 } as const;
 
 export const PANEL_ID = 'jp-hl-panel';
-export const STYLE_ELEMENT_ID = 'jp-hl-palette-style';
+export const STYLE_ID_PREFIX = 'jp-hl-palette-style-';
 export const MENU_RANK = 0;
 export const BUILTIN_RANK_LIMIT = 100;
 export const NOTE_FIELD_ROWS = 4;

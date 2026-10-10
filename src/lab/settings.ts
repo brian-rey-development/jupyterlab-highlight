@@ -10,6 +10,14 @@ import {
   sanitizePalette
 } from '../core';
 
+export interface ISettingsSource {
+  settings(): IHighlightSettings;
+}
+
+export interface IPaletteSource {
+  palette(): readonly IPaletteEntry[];
+}
+
 export interface IHighlightSettings {
   readonly palette: readonly IPaletteEntry[];
   readonly defaultColor: string;
@@ -60,7 +68,6 @@ function flags(raw: ReadonlyPartialJSONObject) {
   };
 }
 
-/** Validated settings; anything malformed falls back to the default. */
 export function readSettings(
   settings: Pick<ISettingRegistry.ISettings, 'composite'> | null
 ): IHighlightSettings {

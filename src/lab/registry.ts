@@ -1,26 +1,25 @@
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
 import { ISignal, Signal } from '@lumino/signaling';
-import type { Widget } from '@lumino/widgets';
 import { IPaletteEntry, toPaletteEntry } from '../core';
 import type {
   IHighlightChange,
   IHighlightColor,
-  IHighlightInfo,
-  IHighlightMenuAction,
-  IHighlightRegistry,
-  IHighlightSelection
+  IHighlightMenuAction
 } from '../tokens';
-import { listHighlights, touchedHighlights } from './listing';
-import type { ICapture } from './selection';
+import { BUILTIN_RANK_LIMIT, EXTENSION_ID } from './constants';
 import { DEFAULT_SETTINGS, IHighlightSettings } from './settings';
-import type { IDocumentAdapter } from './sources';
 
-const LOG_PREFIX = 'jupyterlab-highlight';
-const FIRST_EXTERNAL_RANK = 100;
+export interface IPaletteApi {
+  readonly palette: readonly IHighlightColor[];
+  readonly defaultColor: string;
+  readonly paletteChanged: ISignal<IPaletteApi, readonly IHighlightColor[]>;
+  readonly changed: ISignal<IPaletteApi, IHighlightChange>;
+  addColor(color: IHighlightColor): IDisposable;
+  addMenuAction(action: IHighlightMenuAction): IDisposable;
+}
 
-export interface IRegistryDeps {
-  adapterOf(widget: Widget): IDocumentAdapter | null;
-  activeCapture(): ICapture | null;
+function inert(): IDisposable {
+  return new DisposableDelegate(() => undefined);
 }
 
 interface IEntry<T> {
@@ -45,7 +44,7 @@ function samePalette(
 }
 
 function effectiveRank(action: IHighlightMenuAction): number {
-  return Math.max(action.rank ?? FIRST_EXTERNAL_RANK, FIRST_EXTERNAL_RANK);
+  return Math.max(action.rank ?? BUILTIN_RANK_LIMIT, BUILTIN_RANK_LIMIT);
 }
 
 function byRank(
@@ -67,24 +66,19 @@ function shadowed(
   return entries.map(e => e.value).filter(color => taken.has(color.name));
 }
 
-export class HighlightRegistry implements IHighlightRegistry, IDisposable {
+export class HighlightRegistry implements IPaletteApi, IDisposable {
   private readonly _paletteChanged = new Signal<
-    IHighlightRegistry,
+    IPaletteApi,
     readonly IHighlightColor[]
   >(this);
-  private readonly _changed = new Signal<IHighlightRegistry, IHighlightChange>(
-    this
-  );
+  private readonly _changed = new Signal<IPaletteApi, IHighlightChange>(this);
   private readonly _stateChanged = new Signal<this, void>(this);
   private _settings: IHighlightSettings;
   private _colors: readonly IEntry<IHighlightColor>[] = [];
   private _actions: readonly IEntry<IHighlightMenuAction>[] = [];
   private _disposed = false;
 
-  constructor(
-    private readonly _deps: IRegistryDeps,
-    settings: IHighlightSettings = DEFAULT_SETTINGS
-  ) {
+  constructor(settings: IHighlightSettings = DEFAULT_SETTINGS) {
     this._settings = settings;
   }
 
@@ -110,14 +104,11 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
     return this._settings.defaultColor;
   }
 
-  get paletteChanged(): ISignal<
-    IHighlightRegistry,
-    readonly IHighlightColor[]
-  > {
+  get paletteChanged(): ISignal<IPaletteApi, readonly IHighlightColor[]> {
     return this._paletteChanged;
   }
 
-  get changed(): ISignal<IHighlightRegistry, IHighlightChange> {
+  get changed(): ISignal<IPaletteApi, IHighlightChange> {
     return this._changed;
   }
 
@@ -133,11 +124,7 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
     const before = this.palette;
     const previous = this._settings;
     this._settings = settings;
-    shadowed(settings, this._colors).forEach(color =>
-      console.warn(
-        `${LOG_PREFIX}: color "${color.name}" is now defined in the settings, the runtime color is hidden.`
-      )
-    );
+    this._warnNewlyShadowed(previous, settings);
     const paletteMoved =
       !samePalette(before, this.palette) ||
       previous.defaultColor !== settings.defaultColor;
@@ -150,11 +137,11 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
   addColor(color: IHighlightColor): IDisposable {
     const valid = toPaletteEntry(color);
     const taken = valid && this.palette.some(e => e.name === valid.name);
-    if (!valid || taken) {
+    if (this._disposed || !valid || taken) {
       console.warn(
-        `${LOG_PREFIX}: color "${color?.name}" is invalid or already exists, ignoring it.`
+        `${EXTENSION_ID}: color "${color?.name}" is invalid, already exists or the extension was disposed, ignoring it.`
       );
-      return new DisposableDelegate(() => undefined);
+      return inert();
     }
     const entry = { value: valid };
     this._colors = [...this._colors, entry];
@@ -163,34 +150,13 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
   }
 
   addMenuAction(action: IHighlightMenuAction): IDisposable {
+    if (this._disposed) {
+      return inert();
+    }
     const entry = { value: action };
     this._actions = [...this._actions, entry];
     this._stateChanged.emit();
-    return new DisposableDelegate(() => {
-      this._actions = without(this._actions, entry);
-      this._stateChanged.emit();
-    });
-  }
-
-  currentSelection(): IHighlightSelection | null {
-    const capture = this._deps.activeCapture();
-    if (!capture) {
-      return null;
-    }
-    return {
-      path: capture.adapter.path,
-      text: capture.text,
-      highlights: touchedHighlights(
-        capture.adapter.path,
-        capture.segments,
-        this.defaultColor
-      )
-    };
-  }
-
-  highlightsOf(widget: Widget): readonly IHighlightInfo[] {
-    const adapter = this._deps.adapterOf(widget);
-    return adapter ? listHighlights(adapter, this.defaultColor) : [];
+    return new DisposableDelegate(() => this._removeAction(entry));
   }
 
   emit(change: IHighlightChange): void {
@@ -205,6 +171,30 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
     this._colors = [];
     this._actions = [];
     Signal.clearData(this);
+  }
+
+  private _warnNewlyShadowed(
+    previous: IHighlightSettings,
+    settings: IHighlightSettings
+  ): void {
+    const hidden = new Set(
+      shadowed(previous, this._colors).map(color => color.name)
+    );
+    shadowed(settings, this._colors)
+      .filter(color => !hidden.has(color.name))
+      .forEach(color =>
+        console.warn(
+          `${EXTENSION_ID}: color "${color.name}" is now defined in the settings, the runtime color is hidden.`
+        )
+      );
+  }
+
+  private _removeAction(entry: IEntry<IHighlightMenuAction>): void {
+    if (this._disposed || !this._actions.includes(entry)) {
+      return;
+    }
+    this._actions = without(this._actions, entry);
+    this._stateChanged.emit();
   }
 
   private _removeColor(entry: IEntry<IHighlightColor>): void {

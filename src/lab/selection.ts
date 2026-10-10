@@ -9,10 +9,11 @@ import {
   wholeRange
 } from '../core';
 import { renderedTokens, selectedTokenRange, tokenChars } from '../dom/text';
+import { analysisFor, tryAnalysisFor } from './analysis';
 import { Classes } from './constants';
+import type { RenderedHosts } from './hosts';
+import { markTarget } from './marks';
 import type { CaptureFailure } from './messages';
-import type { RenderedHosts } from './renderer';
-import { analysisOrEmpty } from './analysis';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
 /**
@@ -34,39 +35,66 @@ export interface ISegment {
 export interface ICapture {
   readonly adapter: IDocumentAdapter;
   readonly segments: readonly ISegment[];
-  /** Selected text as the reader sees it. */
   readonly text: string;
   readonly failure: CaptureFailure | null;
 }
 
-function fallbackOffset(source: IMarkdownSource, text: string): number {
-  return source.isCell ? 0 : frontMatterLength(text);
+const MIN_SOURCES_FOR_GAP = 2;
+
+function offsetIn(
+  source: IMarkdownSource,
+  text: string,
+  rendered: string
+): number | null {
+  if (source.isCell) {
+    return text === rendered ? 0 : null;
+  }
+  return renderedOffset(text, rendered);
 }
 
 function fileOffset(
   source: IMarkdownSource,
   text: string,
-  hosts: RenderedHosts | undefined
+  hosts: RenderedHosts
 ): number {
-  const host = hosts ? source.host() : null;
-  const state = host ? hosts?.get(host) : undefined;
-  const rendered = state ? renderedOffset(text, state.source) : null;
-  return rendered ?? fallbackOffset(source, text);
+  const host = source.host();
+  const state = host ? hosts.get(host) : undefined;
+  const rendered = state ? offsetIn(source, text, state.source) : null;
+  if (rendered !== null) {
+    return rendered;
+  }
+  return source.isCell ? 0 : frontMatterLength(text);
 }
 
 /**
- * Segment for a whole source built from its text. With `hosts` the front
- * matter offset comes from what the viewer rendered, otherwise from the
- * text itself. Sources too large to analyze list no highlights.
+ * Segment for a whole source built from its text. The front matter offset
+ * comes from what the viewer rendered when it has rendered the source, else
+ * from the text itself. Null when the source is too large to analyze.
  */
-export function textSegment(
+export function segmentOrNull(
   source: IMarkdownSource,
-  hosts?: RenderedHosts
-): ISegment {
+  hosts: RenderedHosts
+): ISegment | null {
   const text = source.text();
   const offset = fileOffset(source, text, hosts);
-  const analysis = analysisOrEmpty(text.slice(offset));
-  return { source, text, offset, analysis, range: null, touched: [] };
+  const analysis = tryAnalysisFor(text.slice(offset));
+  return analysis
+    ? { source, text, offset, analysis, range: null, touched: [] }
+    : null;
+}
+
+/** Like `segmentOrNull`, with no highlights for a source too large to analyze. */
+export function textSegment(
+  source: IMarkdownSource,
+  hosts: RenderedHosts
+): ISegment {
+  const found = segmentOrNull(source, hosts);
+  if (found) {
+    return found;
+  }
+  const text = source.text();
+  const analysis = analysisFor('');
+  return { source, text, offset: 0, analysis, range: null, touched: [] };
 }
 
 type SegmentResult = ISegment | CaptureFailure | null;
@@ -75,10 +103,6 @@ function touchedBy(analysis: IAnalysis, range: IRange): number[] {
   return analysis.highlights
     .filter(h => overlaps(wholeRange(h), range))
     .map(h => h.index);
-}
-
-function cellOffset(text: string, rendered: string): number | null {
-  return text === rendered ? 0 : null;
 }
 
 function hostSnapshot(
@@ -91,9 +115,7 @@ function hostSnapshot(
     return 'not-rendered';
   }
   const text = source.text();
-  const offset = source.isCell
-    ? cellOffset(text, state.source)
-    : renderedOffset(text, state.source);
+  const offset = offsetIn(source, text, state.source);
   return offset === null
     ? 'stale'
     : { source, text, offset, analysis: state.analysis() };
@@ -153,7 +175,7 @@ function gapFailure(
   results: readonly SegmentResult[]
 ): CaptureFailure | null {
   const hit = results.flatMap((r, i) => (r === null ? [] : [i]));
-  if (hit.length < 2) {
+  if (hit.length < MIN_SOURCES_FOR_GAP) {
     return null;
   }
   const between = sources.slice(hit[0] + 1, hit[hit.length - 1]);
@@ -177,23 +199,12 @@ function fromRange(
   return { adapter, segments: failure ? [] : segments, text, failure };
 }
 
-function markLocation(
-  adapter: IDocumentAdapter,
-  mark: HTMLElement,
-  hosts: RenderedHosts
-): { host: HTMLElement; source: IMarkdownSource; index: number } | null {
-  const host = mark.closest<HTMLElement>(`.${Classes.rendered}`);
-  const source = host ? adapter.sourceOfNode(host) : null;
-  const index = host ? (hosts.get(host)?.marks.indexOf(mark) ?? -1) : -1;
-  return host && source && index >= 0 ? { host, source, index } : null;
-}
-
 function fromMark(
   adapter: IDocumentAdapter,
   mark: HTMLElement,
   hosts: RenderedHosts
 ): ICapture | null {
-  const found = markLocation(adapter, mark, hosts);
+  const found = markTarget(adapter, hosts, mark);
   if (!found) {
     return null;
   }

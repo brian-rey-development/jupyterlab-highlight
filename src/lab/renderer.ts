@@ -5,110 +5,14 @@ import {
 } from '@jupyterlab/rendermime';
 import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
-import { ISignal, Signal } from '@lumino/signaling';
-import {
-  IAnalysis,
-  IHighlight,
-  mayContainSyntax,
-  overlaps,
-  renderSource,
-  tryAnalyze,
-  wholeRange
-} from '../core';
-import { analysisOrEmpty } from './analysis';
-import { Classes, MARKDOWN_MIME } from './constants';
+import { IAnalysis, mayContainSyntax, renderSource } from '../core';
+import { tryAnalysisFor } from './analysis';
+import { EXTENSION_ID, MARKDOWN_MIME } from './constants';
+import type { RenderedHosts } from './hosts';
 
-/** What a rendered markdown host shows, kept so selections can be mapped. */
-export interface IRenderedState {
-  /** Markdown the host was rendered from, before the highlight transform. */
-  readonly source: string;
-  /** `<mark>` elements in document order, one per highlight. */
-  readonly marks: readonly HTMLElement[];
-  /** Analysis of `source`, computed on first use. */
-  analysis(): IAnalysis;
-}
+export type { Decorator, IRenderedState, RenderedHosts } from './hosts';
 
-export type Decorator = (host: HTMLElement, state: IRenderedState) => void;
-
-const WHITESPACE = /\s+/g;
-
-function lazyAnalysis(
-  source: string,
-  known: IAnalysis | null
-): () => IAnalysis {
-  let cached = known;
-  return () => {
-    cached = cached ?? analysisOrEmpty(source);
-    return cached;
-  };
-}
-
-function collapsed(text: string | null): string {
-  return (text ?? '').replace(WHITESPACE, ' ').trim();
-}
-
-function ownMarks(host: HTMLElement): HTMLElement[] {
-  const all = Array.from(
-    host.querySelectorAll<HTMLElement>(`mark.${Classes.mark}`)
-  );
-  return all.filter(mark => mark.closest(`.${Classes.rendered}`) === host);
-}
-
-function matchesHighlight(
-  analysis: IAnalysis,
-  highlight: IHighlight,
-  mark: HTMLElement
-): boolean {
-  const holdsMath = analysis.math.some(m => overlaps(m, wholeRange(highlight)));
-  return holdsMath || collapsed(mark.textContent) === highlight.text;
-}
-
-/**
- * Marks that really come from `analysis`. Shared content can carry forged
- * `<mark class="jp-hl">` elements, which would shift every index, so any
- * mismatch makes the whole host non interactive.
- */
-function verifiedMarks(
-  host: HTMLElement,
-  analysis: IAnalysis | null
-): HTMLElement[] {
-  const marks = ownMarks(host);
-  const { highlights } = analysis ?? { highlights: [] };
-  const genuine =
-    analysis !== null &&
-    marks.length === highlights.length &&
-    marks.every((mark, i) => matchesHighlight(analysis, highlights[i], mark));
-  return genuine ? marks : [];
-}
-
-/** Per host render state, owned by one extension instance. */
-export class RenderedHosts {
-  private readonly _states = new WeakMap<HTMLElement, IRenderedState>();
-  private readonly _rendered = new Signal<this, HTMLElement>(this);
-
-  constructor(private readonly _decorate: Decorator) {}
-
-  get rendered(): ISignal<this, HTMLElement> {
-    return this._rendered;
-  }
-
-  get(host: HTMLElement): IRenderedState | undefined {
-    return this._states.get(host);
-  }
-
-  record(host: HTMLElement, source: string, analysis: IAnalysis | null): void {
-    const state = {
-      source,
-      marks: verifiedMarks(host, analysis),
-      analysis: lazyAnalysis(source, analysis)
-    };
-    this._states.set(host, state);
-    if (state.marks.length > 0) {
-      this._decorate(host, state);
-    }
-    this._rendered.emit(host);
-  }
-}
+const MAX_REPORTED_FAILURES = 16;
 
 interface IPrepared {
   readonly source: string;
@@ -128,15 +32,42 @@ function withSource(
   });
 }
 
-function prepare(model: IRenderMime.IMimeModel, mimeType: string): IPrepared {
+function report(lifetime: ILifetime, source: string, error: unknown): void {
+  if (lifetime.failed.has(source)) {
+    return;
+  }
+  if (lifetime.failed.size >= MAX_REPORTED_FAILURES) {
+    lifetime.failed.clear();
+  }
+  lifetime.failed.add(source);
+  console.error(`${EXTENSION_ID}: highlights disabled for a source.`, error);
+}
+
+function transformed(
+  model: IRenderMime.IMimeModel,
+  mimeType: string,
+  source: string,
+  analysis: IAnalysis | null
+): IRenderMime.IMimeModel {
+  const next = analysis ? renderSource(analysis) : source;
+  return next === source ? model : withSource(model, mimeType, next);
+}
+
+function prepare(
+  model: IRenderMime.IMimeModel,
+  mimeType: string,
+  lifetime: ILifetime
+): IPrepared {
   const source = String(model.data[mimeType] ?? '');
-  const analysis = mayContainSyntax(source) ? tryAnalyze(source) : null;
   try {
-    const transformed = analysis ? renderSource(analysis) : source;
-    return transformed === source
-      ? { source, analysis, model }
-      : { source, analysis, model: withSource(model, mimeType, transformed) };
-  } catch {
+    const analysis = mayContainSyntax(source) ? tryAnalysisFor(source) : null;
+    return {
+      source,
+      analysis,
+      model: transformed(model, mimeType, source, analysis)
+    };
+  } catch (error) {
+    report(lifetime, source, error);
     return { source, analysis: null, model };
   }
 }
@@ -146,9 +77,9 @@ export type IMarkdownFactories = Pick<
   'getFactory' | 'getRank' | 'addFactory' | 'removeMimeType'
 >;
 
-/** Shared by every renderer one install created, flipped on dispose. */
 interface ILifetime {
   active: boolean;
+  readonly failed: Set<string>;
 }
 
 /**
@@ -169,7 +100,11 @@ class HighlightedMarkdown extends RenderedMarkdown {
     if (!this._lifetime.active) {
       return super.render(model);
     }
-    const { source, analysis, model: next } = prepare(model, this.mimeType);
+    const {
+      source,
+      analysis,
+      model: next
+    } = prepare(model, this.mimeType, this._lifetime);
     await super.render(next);
     this._hosts.record(this.node, source, analysis);
   }
@@ -189,7 +124,7 @@ export function installRenderer(
 ): IDisposable {
   const previous = rendermime.getFactory(MARKDOWN_MIME);
   const rank = rendermime.getRank(MARKDOWN_MIME);
-  const lifetime: ILifetime = { active: true };
+  const lifetime: ILifetime = { active: true, failed: new Set() };
   const factory: IRenderMime.IRendererFactory = {
     safe: true,
     mimeTypes: [MARKDOWN_MIME],

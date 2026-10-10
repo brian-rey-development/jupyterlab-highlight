@@ -3,15 +3,14 @@ import type { TranslationBundle } from '@jupyterlab/translation';
 import { IDisposable } from '@lumino/disposable';
 import { Menu } from '@lumino/widgets';
 import type { CaptureStore } from './captures';
-import { CommandIds } from './constants';
+import { CommandIds, MENU_RANK, RENDERED_SELECTOR } from './constants';
 import type { HighlightRegistry } from './registry';
 
 const SELECTORS: readonly string[] = [
-  '.jp-MarkdownViewer .jp-RenderedMarkdown',
-  '.jp-Notebook .jp-MarkdownCell .jp-RenderedMarkdown'
+  `.jp-MarkdownViewer ${RENDERED_SELECTOR}`,
+  `.jp-Notebook .jp-MarkdownCell ${RENDERED_SELECTOR}`
 ];
 const CAPTURE_RELEASE_DELAY_MS = 0;
-const SUBMENU_RANK = 0;
 
 export interface IMenuDeps {
   readonly app: JupyterFrontEnd;
@@ -23,7 +22,6 @@ export interface IMenuDeps {
   readonly trans: TranslationBundle;
 }
 
-/** The Highlight submenu of the context menu, kept in sync with the registry. */
 export class HighlightMenu implements IDisposable {
   private readonly _menu: Menu;
   private _placed: readonly IDisposable[] = [];
@@ -92,7 +90,7 @@ export class HighlightMenu implements IDisposable {
         type: 'submenu',
         submenu: this._menu,
         selector,
-        rank: SUBMENU_RANK
+        rank: MENU_RANK
       })
     );
   }

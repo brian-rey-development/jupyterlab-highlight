@@ -4,7 +4,10 @@ import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { describe, expect, it, vi } from 'vitest';
 import { analyze } from '../../core';
 import { Classes, MARKDOWN_MIME } from '../constants';
-import { installRenderer, RenderedHosts } from '../renderer';
+import { RenderedHosts } from '../hosts';
+import { installRenderer } from '../renderer';
+
+const state = vi.hoisted(() => ({ failModel: false }));
 
 vi.mock('@jupyterlab/rendermime', () => ({
   MimeModel: class {
@@ -14,7 +17,11 @@ vi.mock('@jupyterlab/rendermime', () => ({
         metadata?: object;
         trusted?: boolean;
       }
-    ) {}
+    ) {
+      if (state.failModel) {
+        throw new Error('boom');
+      }
+    }
     get data() {
       return this.options.data;
     }
@@ -182,6 +189,35 @@ describe('installRenderer', () => {
     install.dispose();
     await renderer.renderModel(model);
     expect(node.innerHTML).toBe('==one==');
+  });
+});
+
+describe('installRenderer failures', () => {
+  it('logs once per failing source and renders it unchanged', async () => {
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    state.failModel = true;
+    const registry = new FakeRegistry();
+    const hosts = new RenderedHosts(() => undefined);
+    installRenderer(registry, hosts);
+    const renderer = registry.factory?.createRenderer(RENDERER_OPTIONS);
+    const model = {
+      data: { [MARKDOWN_MIME]: '==one==' },
+      metadata: {},
+      trusted: true,
+      setData: () => undefined
+    };
+    if (!renderer) {
+      throw new Error('no renderer');
+    }
+    await renderer.renderModel(model);
+    await renderer.renderModel(model);
+    state.failModel = false;
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(rendererNode(renderer).innerHTML).toBe('==one==');
+    expect(hosts.get(rendererNode(renderer))?.marks).toEqual([]);
+    error.mockRestore();
   });
 });
 

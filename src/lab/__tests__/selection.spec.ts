@@ -1,15 +1,11 @@
 // @vitest-environment jsdom
 import './polyfill';
-import { describe, expect, it, vi } from 'vitest';
-import { RenderedHosts } from '../renderer';
-import { capture, textSegment } from '../selection';
+import { describe, expect, it } from 'vitest';
+import { MAX_ANALYZE_LENGTH } from '../../core';
+import { RenderedHosts } from '../hosts';
+import { capture, segmentOrNull, textSegment } from '../selection';
 import type { IMarkdownSource } from '../sources';
 import { fakeAdapter, fakeSource } from './fakes';
-
-vi.mock('@jupyterlab/rendermime', () => ({
-  MimeModel: class {},
-  RenderedMarkdown: class {}
-}));
 
 const FRONT_MATTER = '---\na: 1\n---\n';
 
@@ -29,9 +25,14 @@ function renderedHost(markup: string): HTMLElement {
   return host;
 }
 
+function noHosts(): RenderedHosts {
+  return new RenderedHosts(() => undefined);
+}
+
 describe('textSegment', () => {
-  it('skips the front matter of a file by its text alone', () => {
-    const segment = textSegment(fakeSource(`${FRONT_MATTER}==x==`));
+  it('skips the front matter of an unrendered file', () => {
+    const source = fakeSource(`${FRONT_MATTER}==x==`);
+    const segment = textSegment(source, noHosts());
     expect(segment.offset).toBe(FRONT_MATTER.length);
     expect(segment.analysis.highlights).toHaveLength(1);
   });
@@ -39,15 +40,32 @@ describe('textSegment', () => {
   it('follows what the host rendered when it has a state', () => {
     const text = `${FRONT_MATTER}==x==`;
     const host = renderedHost('<p>x</p>');
-    const hosts = new RenderedHosts(() => undefined);
+    const hosts = noHosts();
     hosts.record(host, text, null);
     const segment = textSegment(hostedSource(text, host), hosts);
     expect(segment.offset).toBe(0);
   });
 
+  it('keeps the front matter offset when the host rendered without it', () => {
+    const text = `${FRONT_MATTER}==x==`;
+    const host = renderedHost('<p>x</p>');
+    const hosts = noHosts();
+    hosts.record(host, '==x==', null);
+    const segment = textSegment(hostedSource(text, host), hosts);
+    expect(segment.offset).toBe(FRONT_MATTER.length);
+  });
+
   it('never skips front matter in a notebook cell', () => {
-    const segment = textSegment(fakeSource(`${FRONT_MATTER}==x==`, 0, true));
-    expect(segment.offset).toBe(0);
+    const source = fakeSource(`${FRONT_MATTER}==x==`, 0, true);
+    expect(textSegment(source, noHosts()).offset).toBe(0);
+  });
+});
+
+describe('segmentOrNull', () => {
+  it('is null for a source above the analysis cap', () => {
+    const source = fakeSource('a'.repeat(MAX_ANALYZE_LENGTH + 1));
+    expect(segmentOrNull(source, noHosts())).toBeNull();
+    expect(textSegment(source, noHosts()).analysis.highlights).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { sanitizePalette } from '../../core';
+import { PATTERNS, sanitizePalette } from '../../core';
 import { CommandIds, TRANSLATION_DOMAIN } from '../constants';
 import { DEFAULT_SETTINGS, IHighlightSettings } from '../settings';
 
@@ -15,6 +15,7 @@ interface IPluginSchema {
   'jupyter.lab.shortcuts': IShortcut[];
   'jupyter.lab.internationalization': { domain: string };
   properties: Record<string, { default: unknown }>;
+  definitions: { paletteEntry: { properties: Record<string, unknown> } };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -41,6 +42,16 @@ function isSettingProperties(
   return isRecord(value) && Object.values(value).every(isRecord);
 }
 
+function patternChoices(schema: IPluginSchema): string[] {
+  const { pattern } = schema.definitions.paletteEntry.properties;
+  if (!isRecord(pattern) || !Array.isArray(pattern.oneOf)) {
+    throw new Error('pattern must list its choices with oneOf');
+  }
+  return pattern.oneOf.map(choice =>
+    isRecord(choice) && typeof choice.const === 'string' ? choice.const : ''
+  );
+}
+
 function parseSchema(text: string): IPluginSchema {
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed)) {
@@ -48,7 +59,14 @@ function parseSchema(text: string): IPluginSchema {
   }
   const shortcuts = parsed['jupyter.lab.shortcuts'];
   const domain = parsed['jupyter.lab.internationalization'];
-  const { properties } = parsed;
+  const { properties, definitions } = parsed;
+  if (
+    !isRecord(definitions) ||
+    !isRecord(definitions.paletteEntry) ||
+    !isRecord(definitions.paletteEntry.properties)
+  ) {
+    throw new Error('schema does not define paletteEntry');
+  }
   if (
     !Array.isArray(shortcuts) ||
     !shortcuts.every(isShortcut) ||
@@ -61,7 +79,10 @@ function parseSchema(text: string): IPluginSchema {
     ...parsed,
     'jupyter.lab.shortcuts': shortcuts,
     'jupyter.lab.internationalization': domain,
-    properties
+    properties,
+    definitions: {
+      paletteEntry: { properties: definitions.paletteEntry.properties }
+    }
   };
 }
 
@@ -104,6 +125,16 @@ describe('settings schema', () => {
     expect(validate({ notePrefix: '-bad' })).toBe(false);
     expect(validate({ notePrefix: 'a'.repeat(63) })).toBe(true);
     expect(validate({ notePrefix: 'a'.repeat(64) })).toBe(false);
+  });
+
+  it('offers exactly the underline patterns of the core', () => {
+    expect(patternChoices(schema)).toEqual([...PATTERNS]);
+    const validate = ajv.compile(schema);
+    const entry = { name: 'x', color: '#fff' };
+    expect(validate({ palette: [{ ...entry, pattern: 'wavy' }] })).toBe(true);
+    expect(validate({ palette: [{ ...entry, pattern: 'zigzag' }] })).toBe(
+      false
+    );
   });
 
   it('binds shortcuts to existing commands with distinct keys', () => {

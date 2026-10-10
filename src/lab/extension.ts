@@ -12,32 +12,32 @@ import {
   DisposableSet,
   IDisposable
 } from '@lumino/disposable';
-import type { ISignal } from '@lumino/signaling';
 import type { Widget } from '@lumino/widgets';
 import type { IHighlightColor } from '../tokens';
 import { HighlightActions } from './actions';
+import { HighlightApi } from './api';
 import { CaptureStore } from './captures';
 import { registerCommands } from './commands';
 import { TRANSLATION_DOMAIN } from './constants';
 import { TrackedDocuments } from './documents';
 import { IExporter, StudySheetExporter } from './export';
-import {
-  createMarkDecorator,
-  IInteractionHandlers,
-  WidgetInteractions
-} from './interactions';
+import { createMarkDecorator } from './decorator';
 import { HighlightMenu } from './menu';
 import { NotePopover } from './popover';
+import { RenderedHosts } from './hosts';
 import { HighlightRegistry } from './registry';
-import { installRenderer, RenderedHosts } from './renderer';
+import { installRenderer } from './renderer';
 import { capture, ICapture } from './selection';
 import { IHighlightSettings, readSettings } from './settings';
-import {
-  IDocumentAdapter,
-  MarkdownFileAdapter,
-  NotebookAdapter
-} from './sources';
+import { MarkdownFileAdapter } from './file-adapter';
+import { NotebookAdapter } from './notebook-adapter';
+import { connectedUntilDisposed } from './signals';
+import type { IDocumentAdapter } from './sources';
 import { PaletteStyles } from './styles';
+import {
+  IInteractionHandlers,
+  WidgetInteractions
+} from './widget-interactions';
 import { NoteTooltip } from './tooltip';
 
 export interface IExtensionDeps {
@@ -51,24 +51,26 @@ export interface IExtensionDeps {
   readonly notebookTracker: INotebookTracker | null;
 }
 
-interface IState {
+interface IBaseParts {
   readonly trans: TranslationBundle;
-  readonly documents: TrackedDocuments;
-  readonly hosts: RenderedHosts;
-  readonly captures: CaptureStore;
   readonly registry: HighlightRegistry;
+  readonly documents: TrackedDocuments;
 }
 
-interface IFeatures {
+interface ICoreParts extends IBaseParts {
+  readonly hosts: RenderedHosts;
+  readonly captures: CaptureStore;
+  readonly api: HighlightApi;
+}
+
+interface IFeatureParts {
   readonly actions: HighlightActions;
   readonly exporter: IExporter;
   readonly popover: NotePopover;
   readonly tooltip: NoteTooltip;
 }
 
-type IParts = IState & IFeatures;
-
-let styleInstances = 0;
+export type IExtensionParts = ICoreParts & IFeatureParts;
 
 function liveCapture(
   documents: TrackedDocuments,
@@ -78,25 +80,25 @@ function liveCapture(
   return adapter ? capture(adapter, hosts, window.getSelection(), null) : null;
 }
 
-function createRegistry(
-  deps: IExtensionDeps,
-  documents: TrackedDocuments,
+function createApi(
+  { registry, documents }: IBaseParts,
+  hosts: RenderedHosts,
   captures: CaptureStore
-): HighlightRegistry {
-  return new HighlightRegistry(
-    {
-      adapterOf: widget => documents.adapterOf(widget),
-      activeCapture: () => captures.active()
-    },
-    readSettings(deps.settings)
-  );
+): HighlightApi {
+  return new HighlightApi({
+    registry,
+    hosts,
+    adapterOf: widget => documents.adapterOf(widget),
+    activeCapture: () => captures.active()
+  });
 }
 
-function createState(deps: IExtensionDeps): IState {
-  const { app } = deps;
-  const trans = (deps.translator ?? nullTranslator).load(TRANSLATION_DOMAIN);
-  const documents = new TrackedDocuments(() => app.shell.currentWidget);
-  const hosts: RenderedHosts = new RenderedHosts(
+function createLive(
+  deps: IExtensionDeps,
+  base: IBaseParts
+): Pick<ICoreParts, 'hosts' | 'captures' | 'api'> {
+  const { trans, registry, documents } = base;
+  const hosts = new RenderedHosts(
     createMarkDecorator({
       trans,
       palette: () => registry.palette,
@@ -105,15 +107,37 @@ function createState(deps: IExtensionDeps): IState {
   );
   const captures = new CaptureStore({
     live: () => liveCapture(documents, hosts),
-    isMenuOpen: () => app.contextMenu.menu.isAttached
+    isMenuOpen: () => deps.app.contextMenu.menu.isAttached
   });
-  const registry: HighlightRegistry = createRegistry(deps, documents, captures);
-  return { trans, documents, hosts, captures, registry };
+  return { hosts, captures, api: createApi(base, hosts, captures) };
 }
 
-function createFeatures(deps: IExtensionDeps, state: IState): IFeatures {
-  const { rendermime, docManager } = deps;
-  const { trans, hosts, registry } = state;
+function createCore(deps: IExtensionDeps): ICoreParts {
+  const { app } = deps;
+  const trans = (deps.translator ?? nullTranslator).load(TRANSLATION_DOMAIN);
+  const registry = new HighlightRegistry(readSettings(deps.settings));
+  const documents = new TrackedDocuments(() => app.shell.currentWidget);
+  const base = { trans, registry, documents };
+  return { ...base, ...createLive(deps, base) };
+}
+
+function createExporter(
+  deps: IExtensionDeps,
+  core: ICoreParts
+): StudySheetExporter {
+  const { trans, hosts, registry } = core;
+  return new StudySheetExporter({
+    docManager: deps.docManager,
+    hosts,
+    trans,
+    settings: () => registry.settings,
+    palette: () => registry.palette
+  });
+}
+
+function createFeatures(deps: IExtensionDeps, core: ICoreParts): IFeatureParts {
+  const { rendermime } = deps;
+  const { trans, hosts, registry } = core;
   const settings = (): IHighlightSettings => registry.settings;
   const palette = (): readonly IHighlightColor[] => registry.palette;
   const actions = new HighlightActions({
@@ -124,43 +148,24 @@ function createFeatures(deps: IExtensionDeps, state: IState): IFeatures {
   });
   return {
     actions,
-    exporter: new StudySheetExporter({ docManager, trans, settings, palette }),
+    exporter: createExporter(deps, core),
     popover: new NotePopover({ actions, hosts, trans, settings, palette }),
     tooltip: new NoteTooltip({ rendermime, hosts, settings })
   };
 }
 
-function createParts(deps: IExtensionDeps): IParts {
-  const state = createState(deps);
-  return { ...state, ...createFeatures(deps, state) };
+function createParts(deps: IExtensionDeps): IExtensionParts {
+  const core = createCore(deps);
+  return { ...core, ...createFeatures(deps, core) };
 }
 
-export function connectedUntilDisposed<S, A>(
-  signal: ISignal<S, A>,
-  slot: (sender: S, args: A) => void
-): IDisposable {
-  signal.connect(slot);
-  return new DisposableDelegate(() => signal.disconnect(slot));
-}
-
-/** Everything the main plugin creates, owned and disposed in one place. */
 export class HighlightExtension implements IDisposable {
-  readonly trans: TranslationBundle;
-  readonly registry: HighlightRegistry;
-  readonly documents: TrackedDocuments;
-  readonly actions: HighlightActions;
-  readonly exporter: IExporter;
-  readonly hosts: RenderedHosts;
+  readonly parts: IExtensionParts;
   private readonly _owned = new DisposableSet();
-  private readonly _parts: IParts;
   private _disposed = false;
 
   constructor(private readonly _deps: IExtensionDeps) {
-    const parts = createParts(_deps);
-    this._parts = parts;
-    ({ trans: this.trans, registry: this.registry } = parts);
-    ({ documents: this.documents, actions: this.actions } = parts);
-    ({ exporter: this.exporter, hosts: this.hosts } = parts);
+    this.parts = createParts(_deps);
     this._start();
   }
 
@@ -173,18 +178,19 @@ export class HighlightExtension implements IDisposable {
       return;
     }
     this._disposed = true;
-    const { captures, tooltip, popover } = this._parts;
+    const { documents, captures, tooltip, popover, registry, api } = this.parts;
     this._owned.dispose();
-    this.documents.dispose();
+    documents.dispose();
     tooltip.dispose();
     popover.dispose();
     captures.dispose();
-    this.registry.dispose();
+    api.dispose();
+    registry.dispose();
   }
 
   private _start(): void {
     const { rendermime, settings } = this._deps;
-    const { hosts, popover, documents } = this._parts;
+    const { hosts, popover, documents } = this.parts;
     this._owned.add(installRenderer(rendermime, hosts));
     this._owned.add(this._styles());
     this._owned.add(this._followSettings(settings));
@@ -198,40 +204,38 @@ export class HighlightExtension implements IDisposable {
   }
 
   private _menu(): IDisposable {
+    const { registry, captures, trans } = this.parts;
     return new HighlightMenu({
       app: this._deps.app,
-      registry: this.registry,
-      captures: this._parts.captures,
-      trans: this.trans
+      registry,
+      captures,
+      trans
     });
   }
 
   private _commands(): IDisposable {
-    const { captures, popover, hosts } = this._parts;
+    const { registry, ...parts } = this.parts;
     return registerCommands({
       app: this._deps.app,
-      colors: this.registry,
-      captures,
-      actions: this.actions,
-      popover,
-      hosts,
-      exporter: this.exporter,
-      documents: this.documents,
-      trans: this.trans,
+      colors: registry,
+      captures: parts.captures,
+      actions: parts.actions,
+      popover: parts.popover,
+      hosts: parts.hosts,
+      exporter: parts.exporter,
+      documents: parts.documents,
+      trans: parts.trans,
       palette: this._deps.palette
     });
   }
 
   private _styles(): IDisposable {
-    styleInstances += 1;
-    const styles = new PaletteStyles(String(styleInstances));
+    const { registry } = this.parts;
+    const styles = new PaletteStyles();
     const update = (): void =>
-      styles.update(this.registry.palette, this.registry.defaultColor);
+      styles.update(registry.palette, registry.defaultColor);
     update();
-    const connection = connectedUntilDisposed(
-      this.registry.paletteChanged,
-      update
-    );
+    const connection = connectedUntilDisposed(registry.paletteChanged, update);
     return new DisposableDelegate(() => {
       connection.dispose();
       styles.dispose();
@@ -239,8 +243,9 @@ export class HighlightExtension implements IDisposable {
   }
 
   private _followSettings(settings: ISettingRegistry.ISettings): IDisposable {
+    const { registry } = this.parts;
     return connectedUntilDisposed(settings.changed, () =>
-      this.registry.updateSettings(readSettings(settings))
+      registry.updateSettings(readSettings(settings))
     );
   }
 
@@ -259,19 +264,20 @@ export class HighlightExtension implements IDisposable {
   }
 
   private _add(adapter: IDocumentAdapter): void {
+    const { hosts, documents } = this.parts;
     const interactions = new WidgetInteractions(
       adapter,
-      this._parts.hosts,
+      hosts,
       this._handlers()
     );
-    this.documents.add(adapter, interactions);
+    documents.add(adapter, interactions);
   }
 
   private _handlers(): IInteractionHandlers {
-    const { captures, popover, tooltip } = this._parts;
+    const { captures, popover, tooltip, registry } = this.parts;
     return {
       contextMenu: selection =>
-        captures.hold(this.registry.settings.contextMenu ? selection : null),
+        captures.hold(registry.settings.contextMenu ? selection : null),
       openMark: (adapter, mark) => popover.openMark(adapter, mark),
       hoverMark: (adapter, mark) =>
         mark ? tooltip.show(adapter, mark) : tooltip.hide()

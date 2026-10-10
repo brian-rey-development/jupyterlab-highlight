@@ -7,6 +7,7 @@ import type { IDocumentAdapter, IMarkdownSource } from '../sources';
 export interface IFakeSource extends IMarkdownSource {
   value: string;
   alive: boolean;
+  editable: boolean;
   readonly applied: (readonly IEdit[])[];
 }
 
@@ -30,11 +31,13 @@ export function fakeSource(
   const source: IFakeSource = {
     value: text,
     alive: true,
+    editable: true,
     applied: [],
     index,
     isCell,
     text: () => source.value,
     isAlive: () => source.alive,
+    isEditable: () => source.editable,
     host: () => null,
     apply: edits => applyFake(source, edits),
     refresh: () => undefined

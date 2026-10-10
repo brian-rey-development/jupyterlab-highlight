@@ -4,38 +4,43 @@ import type { TranslationBundle } from '@jupyterlab/translation';
 import type { ReadonlyPartialJSONObject } from '@lumino/coreutils';
 import { DisposableSet, IDisposable } from '@lumino/disposable';
 import type { Widget } from '@lumino/widgets';
+import { labelOf } from '../core';
 import type { HighlightActions } from './actions';
+import type { ICaptureReader } from './captures';
 import { CommandIds } from './constants';
 import type { TrackedDocuments } from './documents';
 import type { IExporter } from './export';
-import type { NotePopover } from './popover';
-import type { ICaptureReader } from './captures';
+import type { RenderedHosts } from './hosts';
+import { listHighlights } from './listing';
 import { Problem, problemMessage } from './messages';
+import type { NotePopover } from './popover';
 import type { HighlightRegistry } from './registry';
-import type { RenderedHosts } from './renderer';
 import type { ICapture } from './selection';
 import type { IDocumentAdapter } from './sources';
 
 type CommandOptions = Parameters<JupyterFrontEnd['commands']['addCommand']>[1];
 
 export interface ICommandDeps {
-  readonly app: JupyterFrontEnd;
+  readonly app: Pick<JupyterFrontEnd, 'commands'>;
   readonly colors: Pick<HighlightRegistry, 'palette' | 'defaultColor'>;
   readonly captures: ICaptureReader;
-  readonly actions: HighlightActions;
-  readonly popover: NotePopover;
+  readonly actions: Pick<HighlightActions, 'highlight' | 'remove' | 'notify'>;
+  readonly popover: Pick<NotePopover, 'openMark' | 'openPending'>;
   readonly hosts: RenderedHosts;
   readonly exporter: IExporter;
-  readonly documents: TrackedDocuments;
+  readonly documents: Pick<TrackedDocuments, 'current'>;
   readonly trans: TranslationBundle;
   readonly palette: ICommandPalette | null;
 }
 
-function unusableReason(capture: ICapture | null): Problem | null {
+export function unusableReason(capture: ICapture | null): Problem | null {
   if (capture === null || capture.segments.length === 0) {
     return capture?.failure ?? 'no-selection';
   }
-  return capture.adapter.readOnly ? 'read-only' : null;
+  if (capture.adapter.readOnly) {
+    return 'read-only';
+  }
+  return capture.segments.some(s => !s.source.isEditable()) ? 'locked' : null;
 }
 
 function isUsable(capture: ICapture | null): capture is ICapture {
@@ -69,8 +74,7 @@ function colorLabel(
   if (typeof args.color !== 'string') {
     return deps.trans.__('Highlight');
   }
-  const entry = deps.colors.palette.find(e => e.name === args.color);
-  return entry?.label ?? args.color;
+  return labelOf(deps.colors.palette, args.color);
 }
 
 function caption(deps: ICommandDeps, usual: string): string {
@@ -162,6 +166,15 @@ function removeCommand(deps: ICommandDeps): CommandOptions {
   };
 }
 
+function hasHighlights(deps: ICommandDeps): boolean {
+  const adapter = deps.documents.current();
+  if (!adapter) {
+    return false;
+  }
+  const { defaultColor } = deps.colors;
+  return listHighlights(adapter, defaultColor, deps.hosts).length > 0;
+}
+
 function exportCommand(
   deps: ICommandDeps,
   label: string,
@@ -169,7 +182,7 @@ function exportCommand(
 ): CommandOptions {
   return {
     label,
-    isEnabled: () => deps.documents.current() !== null,
+    isEnabled: () => hasHighlights(deps),
     execute: async () => {
       const adapter = deps.documents.current();
       if (adapter) {
@@ -187,13 +200,13 @@ function definitions(deps: ICommandDeps): [string, CommandOptions][] {
     [CommandIds.remove, removeCommand(deps)],
     [
       CommandIds.exportClipboard,
-      exportCommand(deps, trans.__('Copy Highlights to Clipboard'), a =>
+      exportCommand(deps, trans.__('Copy Study Sheet to Clipboard'), a =>
         exporter.copy(a)
       )
     ],
     [
       CommandIds.exportFile,
-      exportCommand(deps, trans.__('Save Highlights as Markdown'), a =>
+      exportCommand(deps, trans.__('Save Study Sheet as Markdown'), a =>
         exporter.save(a)
       )
     ]

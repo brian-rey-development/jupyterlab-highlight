@@ -8,13 +8,10 @@ const RELEASE_EVENTS: readonly string[] = [
 ];
 
 export interface ICaptureSource {
-  /** The selection as it is right now, computed from the page. */
   live(): ICapture | null;
-  /** True while the context menu is open, when interaction is expected. */
   isMenuOpen(): boolean;
 }
 
-/** Read access, enough for commands that only look at the selection. */
 export interface ICaptureReader {
   active(): ICapture | null;
   take(): ICapture | null;

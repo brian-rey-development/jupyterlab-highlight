@@ -17,17 +17,15 @@ import {
   IDisposable
 } from '@lumino/disposable';
 import type { Widget } from '@lumino/widgets';
+import { IHighlightRegistry } from '../tokens';
 import { registerPanelCommand } from './commands';
 import { PANEL_ID, PANEL_PLUGIN_ID, PLUGIN_ID } from './constants';
 import type { TrackedDocuments } from './documents';
-import {
-  connectedUntilDisposed,
-  HighlightExtension,
-  IExtensionDeps
-} from './extension';
+import { HighlightExtension, IExtensionDeps } from './extension';
 import { highlightIcon } from './icons';
 import { HighlightPanel } from './panel';
-import { IHighlightRegistry } from '../tokens';
+import { connectedUntilDisposed } from './signals';
+/* eslint-enable jupyter/prefer-lazy-imports */
 
 const PANEL_RANK = 650;
 
@@ -77,7 +75,7 @@ function followActiveDocument(
   extension: HighlightExtension,
   panel: HighlightPanel
 ): IDisposable {
-  const { documents } = extension;
+  const { documents } = extension.parts;
   const show = (widget: Widget | null): void =>
     showWidget(documents, panel, widget);
   show(app.shell.currentWidget);
@@ -93,15 +91,15 @@ function followActiveDocument(
 }
 
 function createPanel(extension: HighlightExtension): HighlightPanel {
-  const { registry } = extension;
+  const { registry, actions, hosts, trans, exporter } = extension.parts;
   const panel = new HighlightPanel({
-    actions: extension.actions,
-    hosts: extension.hosts,
-    trans: extension.trans,
+    actions,
+    hosts,
+    trans,
     settings: () => registry.settings,
     palette: () => registry.palette,
     paletteChanged: registry.paletteChanged,
-    exporter: extension.exporter
+    exporter
   });
   panel.title.icon = highlightIcon;
   return panel;
@@ -149,7 +147,7 @@ async function activateMain(
   const settings = await args[1].load(PLUGIN_ID);
   const extension = new HighlightExtension(extensionDeps(app, args, settings));
   extensions.set(app, extension);
-  return extension.registry;
+  return extension.parts.api;
 }
 
 const MAIN_REQUIRES = [IRenderMimeRegistry, ISettingRegistry, IDocumentManager];
@@ -193,7 +191,7 @@ function activatePanel(
   const panel = createPanel(extension);
   app.shell.add(panel, 'right', { rank: PANEL_RANK });
   restorer?.add(panel, PANEL_ID);
-  const { trans } = extension;
+  const { trans } = extension.parts;
   const commands = registerPanelCommand({ app, trans, panel, palette });
   const follow = followActiveDocument(app, extension, panel);
   return new DisposableDelegate(() => {
