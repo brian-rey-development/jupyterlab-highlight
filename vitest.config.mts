@@ -7,12 +7,36 @@ const COVERAGE_FLOOR = {
   statements: 90
 };
 
+const LAB_FLOOR = { lines: 60, branches: 55 };
+
+const TEST_TIMEOUT_MS = 30000;
+
 export default defineConfig({
   test: {
-    include: ['src/**/__tests__/**/*.spec.ts'],
-    environment: 'node',
     globals: true,
-    testTimeout: 300000,
+    testTimeout: TEST_TIMEOUT_MS,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'core',
+          include: ['src/core/**/__tests__/**/*.spec.ts'],
+          environment: 'node'
+        }
+      },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          include: [
+            'src/dom/**/__tests__/**/*.spec.ts',
+            'src/lab/**/__tests__/**/*.spec.ts'
+          ],
+          environment: 'jsdom',
+          setupFiles: ['src/lab/__tests__/setup.ts']
+        }
+      }
+    ],
     coverage: {
       provider: 'v8',
       include: ['src/core/**/*.ts', 'src/dom/**/*.ts', 'src/lab/**/*.{ts,tsx}'],
@@ -20,7 +44,8 @@ export default defineConfig({
       reporter: ['text', 'lcov'],
       thresholds: {
         'src/core/**/*.ts': COVERAGE_FLOOR,
-        'src/dom/**/*.ts': COVERAGE_FLOOR
+        'src/dom/**/*.ts': COVERAGE_FLOOR,
+        'src/lab/**/*.{ts,tsx}': LAB_FLOOR
       }
     }
   }

@@ -78,6 +78,16 @@ export default defineConfig([
     }
   },
   {
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['**/__tests__/**'],
+    rules: {
+      'max-lines': [
+        'warn',
+        { max: 250, skipBlankLines: true, skipComments: true }
+      ]
+    }
+  },
+  {
     files: ['src/core/**/*.ts', 'src/dom/**/*.ts'],
     rules: {
       'jupyter/no-untranslated-string': 'off'

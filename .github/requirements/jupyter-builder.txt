@@ -1,1 +1,4 @@
+hatchling==1.32.4
+hatch-nodejs-version==0.4.0
+hatch-jupyter-builder==0.10.0
 jupyter-builder==1.2.3
