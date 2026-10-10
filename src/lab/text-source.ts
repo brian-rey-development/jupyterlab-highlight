@@ -30,10 +30,16 @@ export function isTextModel(value: unknown): value is ITextModel {
   );
 }
 
+/**
+ * Edits do not overlap and come in ascending order, so applying them from
+ * the end keeps earlier offsets valid. An insertion shares its start with
+ * the edit that follows it, so of equal starts the later one goes first.
+ */
 function applyDescending(model: ITextModel, edits: readonly IEdit[]): void {
-  [...edits]
-    .sort((a, b) => b.start - a.start)
-    .forEach(edit => model.updateSource(edit.start, edit.end, edit.text));
+  edits
+    .map((edit, order) => ({ edit, order }))
+    .sort((a, b) => b.edit.start - a.edit.start || b.order - a.order)
+    .forEach(({ edit }) => model.updateSource(edit.start, edit.end, edit.text));
 }
 
 export function textSource(parts: ISourceParts): IMarkdownSource {

@@ -10,8 +10,6 @@ import { tryAnalysisFor } from './analysis';
 import { EXTENSION_ID, MARKDOWN_MIME } from './constants';
 import type { RenderedHosts } from './hosts';
 
-export type { Decorator, IRenderedState, RenderedHosts } from './hosts';
-
 const MAX_REPORTED_FAILURES = 16;
 
 interface IPrepared {
@@ -72,7 +70,7 @@ function prepare(
   }
 }
 
-export type IMarkdownFactories = Pick<
+export type MarkdownFactories = Pick<
   IRenderMimeRegistry,
   'getFactory' | 'getRank' | 'addFactory' | 'removeMimeType'
 >;
@@ -119,7 +117,7 @@ class HighlightedMarkdown extends RenderedMarkdown {
  * because a renderer is a widget and two cannot share one node.
  */
 export function installRenderer(
-  rendermime: IMarkdownFactories,
+  rendermime: MarkdownFactories,
   hosts: RenderedHosts
 ): IDisposable {
   const previous = rendermime.getFactory(MARKDOWN_MIME);
@@ -139,7 +137,7 @@ export function installRenderer(
 }
 
 function restore(
-  rendermime: IMarkdownFactories,
+  rendermime: MarkdownFactories,
   ours: IRenderMime.IRendererFactory,
   previous: IRenderMime.IRendererFactory | undefined,
   rank: number | undefined

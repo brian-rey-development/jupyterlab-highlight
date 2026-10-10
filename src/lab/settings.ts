@@ -7,7 +7,8 @@ import {
   IPaletteEntry,
   isNoteLabel,
   resolveDefaultColor,
-  sanitizePalette
+  sanitizePalette,
+  toPaletteEntry
 } from '../core';
 
 export interface ISettingsSource {
@@ -68,14 +69,43 @@ function flags(raw: ReadonlyPartialJSONObject) {
   };
 }
 
+function droppedEntries(raw: unknown): number {
+  if (!Array.isArray(raw)) {
+    return 0;
+  }
+  const kept = new Set<string>();
+  raw.forEach(entry => {
+    const valid = toPaletteEntry(entry);
+    if (valid) {
+      kept.add(valid.name);
+    }
+  });
+  return raw.length - kept.size;
+}
+
+/** Reports a count only when it differs from the last reported one. */
+export function onceDropped(
+  report: (count: number) => void
+): (count: number) => void {
+  let last = 0;
+  return count => {
+    if (count > 0 && count !== last) {
+      report(count);
+    }
+    last = count;
+  };
+}
+
 export function readSettings(
-  settings: Pick<ISettingRegistry.ISettings, 'composite'> | null
+  settings: Pick<ISettingRegistry.ISettings, 'composite'> | null,
+  onDropped?: (count: number) => void
 ): IHighlightSettings {
   if (!settings) {
     return DEFAULT_SETTINGS;
   }
   const raw = settings.composite;
   const palette = sanitizePalette(raw.palette);
+  onDropped?.(droppedEntries(raw.palette));
   return {
     palette,
     defaultColor: resolveDefaultColor(palette, raw.defaultColor),

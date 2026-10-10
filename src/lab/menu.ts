@@ -2,9 +2,11 @@ import type { JupyterFrontEnd } from '@jupyterlab/application';
 import type { TranslationBundle } from '@jupyterlab/translation';
 import { IDisposable } from '@lumino/disposable';
 import { Menu } from '@lumino/widgets';
+import type { ContextMenu } from '@lumino/widgets';
 import type { CaptureStore } from './captures';
 import { CommandIds, MENU_RANK, RENDERED_SELECTOR } from './constants';
 import type { HighlightRegistry } from './registry';
+import { Timer } from './timer';
 
 const SELECTORS: readonly string[] = [
   `.jp-MarkdownViewer ${RENDERED_SELECTOR}`,
@@ -13,7 +15,10 @@ const SELECTORS: readonly string[] = [
 const CAPTURE_RELEASE_DELAY_MS = 0;
 
 export interface IMenuDeps {
-  readonly app: JupyterFrontEnd;
+  readonly app: {
+    readonly commands: JupyterFrontEnd['commands'];
+    readonly contextMenu: Pick<ContextMenu, 'addItem' | 'menu'>;
+  };
   readonly registry: Pick<
     HighlightRegistry,
     'palette' | 'menuActions' | 'settings' | 'stateChanged'
@@ -25,7 +30,7 @@ export interface IMenuDeps {
 export class HighlightMenu implements IDisposable {
   private readonly _menu: Menu;
   private _placed: readonly IDisposable[] = [];
-  private _timer: number | null = null;
+  private readonly _release = new Timer();
   private _disposed = false;
 
   constructor(private readonly _deps: IMenuDeps) {
@@ -53,7 +58,7 @@ export class HighlightMenu implements IDisposable {
       this._scheduleRelease,
       this
     );
-    this._clearTimer();
+    this._release.dispose();
     this._unplace();
     this._menu.dispose();
   }
@@ -101,17 +106,9 @@ export class HighlightMenu implements IDisposable {
   }
 
   private _scheduleRelease(): void {
-    this._clearTimer();
-    this._timer = window.setTimeout(() => {
-      this._timer = null;
-      this._deps.captures.release();
-    }, CAPTURE_RELEASE_DELAY_MS);
-  }
-
-  private _clearTimer(): void {
-    if (this._timer !== null) {
-      window.clearTimeout(this._timer);
-      this._timer = null;
-    }
+    this._release.start(
+      () => this._deps.captures.release(),
+      CAPTURE_RELEASE_DELAY_MS
+    );
   }
 }

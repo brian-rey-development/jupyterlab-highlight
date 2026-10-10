@@ -1,6 +1,6 @@
 import { MarkdownCell } from '@jupyterlab/cells';
-import type { NotebookPanel } from '@jupyterlab/notebook';
-import { AdapterBase } from './adapter-base';
+import type { Widget } from '@lumino/widgets';
+import { AdapterBase, IChangeSource } from './adapter-base';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 import { textSource } from './text-source';
 
@@ -27,10 +27,28 @@ function cellSource(cell: MarkdownCell, index: number): IMarkdownSource {
   });
 }
 
+/** What the adapter reads of a `NotebookPanel`. */
+export interface INotebookPanel extends Widget {
+  readonly context: {
+    readonly path: string;
+    save(): Promise<void>;
+    readonly model: { readonly readOnly: boolean };
+  };
+  readonly content: {
+    readonly widgets: readonly Widget[];
+    readonly modelContentChanged: IChangeSource;
+    readonly model: {
+      readonly sharedModel: { transact(fn: () => void): void };
+    } | null;
+    activeCellIndex: number;
+    scrollToCell(cell: Widget, align: 'center'): Promise<void>;
+  };
+}
+
 export class NotebookAdapter extends AdapterBase implements IDocumentAdapter {
   readonly isNotebook = true;
 
-  constructor(readonly widget: NotebookPanel) {
+  constructor(readonly widget: INotebookPanel) {
     super(widget.content.modelContentChanged);
   }
 

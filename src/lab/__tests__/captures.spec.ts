@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { describe, expect, it, vi } from 'vitest';
 import { CaptureStore } from '../captures';
 import type { ICapture } from '../selection';

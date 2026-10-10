@@ -1,9 +1,13 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { describe, expect, it } from 'vitest';
 import { MAX_ANALYZE_LENGTH } from '../../core';
 import { RenderedHosts } from '../hosts';
-import { capture, segmentOrNull, textSegment } from '../selection';
+import {
+  capture,
+  ICapture,
+  noteTarget,
+  segmentOrNull,
+  textSegment
+} from '../selection';
 import type { IMarkdownSource } from '../sources';
 import { fakeAdapter, fakeSource } from './fakes';
 
@@ -110,5 +114,36 @@ describe('capture across cells', () => {
     const found = capture(adapter, hosts, selection, null);
     expect(found?.failure).toBe('not-rendered');
     expect(found?.segments).toEqual([]);
+  });
+});
+
+describe('noteTarget', () => {
+  const text =
+    '==a==[^hl-1] ==b==[^hl-2] ==c==\n\n[^hl-1]: one\n\n[^hl-2]: two\n';
+
+  function touching(...groups: number[][]): ICapture {
+    const sources = groups.map((_, i) => fakeSource(text, i, true));
+    const segments = sources.map((source, i) => ({
+      ...textSegment(source, noHosts()),
+      touched: groups[i]
+    }));
+    const adapter = fakeAdapter(sources);
+    return { adapter, segments, text: '', failure: null };
+  }
+
+  it('edits a single touched highlight, with or without a note', () => {
+    expect(noteTarget(touching([0]))).toBe('edit-mark');
+    expect(noteTarget(touching([2]))).toBe('edit-mark');
+  });
+
+  it('conflicts when several touched highlights have notes', () => {
+    expect(noteTarget(touching([0, 1]))).toBe('conflict');
+    expect(noteTarget(touching([0], [1]))).toBe('conflict');
+  });
+
+  it('starts a new note otherwise', () => {
+    expect(noteTarget(touching([]))).toBe('new');
+    expect(noteTarget(touching([0, 2]))).toBe('new');
+    expect(noteTarget(touching([0], [2]))).toBe('new');
   });
 });

@@ -1,9 +1,7 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { nullTranslator } from '@jupyterlab/translation';
 import { CommandRegistry } from '@lumino/commands';
-import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_PALETTE } from '../../core';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { analyze, DEFAULT_PALETTE } from '../../core';
 import { registerCommands, unusableReason } from '../commands';
 import { CommandIds } from '../constants';
 import { RenderedHosts } from '../hosts';
@@ -13,6 +11,21 @@ import { fakeAdapter, fakeSource, IFakeSource } from './fakes';
 
 const hosts = new RenderedHosts(() => undefined);
 const trans = nullTranslator.load('jupyterlab_highlight');
+const notify = vi.fn();
+const notifyFailure = vi.fn();
+const highlight = vi.fn();
+const remove = vi.fn();
+const openMark = vi.fn();
+const openPending = vi.fn();
+
+beforeEach(() => {
+  notify.mockClear();
+  notifyFailure.mockClear();
+  highlight.mockReset();
+  remove.mockReset();
+  openMark.mockClear();
+  openPending.mockClear();
+});
 
 function captureOf(
   sources: IFakeSource[],
@@ -23,7 +36,11 @@ function captureOf(
   return { adapter, segments, text: '', failure: null };
 }
 
-function setup(capture: ICapture | null, current = capture?.adapter ?? null) {
+function setup(
+  capture: ICapture | null,
+  current = capture?.adapter ?? null,
+  hostsArg = hosts
+) {
   const commands = new CommandRegistry();
   registerCommands({
     app: { commands },
@@ -32,9 +49,9 @@ function setup(capture: ICapture | null, current = capture?.adapter ?? null) {
       defaultColor: DEFAULT_SETTINGS.defaultColor
     },
     captures: { active: () => capture, take: () => capture },
-    actions: { highlight: vi.fn(), remove: vi.fn(), notify: vi.fn() },
-    popover: { openMark: vi.fn(), openPending: vi.fn() },
-    hosts,
+    actions: { highlight, remove, notify, notifyFailure },
+    popover: { openMark, openPending },
+    hosts: hostsArg,
     exporter: { copy: vi.fn(), save: vi.fn() },
     documents: { current: () => current },
     trans,
@@ -118,5 +135,90 @@ describe('export command enablement', () => {
     const commands = setup(null, adapter);
     expect(commands.isEnabled(CommandIds.exportClipboard)).toBe(true);
     expect(commands.isEnabled(CommandIds.exportFile)).toBe(true);
+  });
+});
+
+describe('palette label', () => {
+  it('reads Highlight Selection without a color', () => {
+    const commands = setup(null);
+    expect(commands.label(CommandIds.highlight)).toBe('Highlight Selection');
+  });
+});
+
+describe('export command caption', () => {
+  it('explains why a document without highlights cannot be exported', () => {
+    const commands = setup(null, fakeAdapter([fakeSource('plain')]));
+    expect(commands.caption(CommandIds.exportFile)).toBe(
+      'This document has no highlights yet.'
+    );
+  });
+
+  it('describes the command once there are highlights', () => {
+    const commands = setup(null, fakeAdapter([fakeSource('==x==')]));
+    expect(commands.caption(CommandIds.exportClipboard)).not.toContain(
+      'no highlights'
+    );
+  });
+});
+
+describe('add note routing', () => {
+  const text = '==a==[^hl-1] ==b==[^hl-2]\n\n[^hl-1]: one\n\n[^hl-2]: two\n';
+
+  function touching(touched: number[], host: HTMLElement | null = null) {
+    const source = { ...fakeSource(text, 0, true), host: () => host };
+    const base = textSegment(source, hosts);
+    const segment = { ...base, range: { start: 0, end: 1 }, touched };
+    const adapter = fakeAdapter([source], { isNotebook: true });
+    return { adapter, segments: [segment], text: '', failure: null };
+  }
+
+  it('reports several noted highlights as conflicting', () => {
+    const commands = setup(touching([0, 1]));
+    void commands.execute(CommandIds.addNote);
+    expect(notify).toHaveBeenCalledWith('conflicting-notes');
+    expect(openPending).not.toHaveBeenCalled();
+  });
+
+  it('edits the single touched mark even when text is selected', () => {
+    const host = document.createElement('div');
+    host.className = 'jp-RenderedMarkdown';
+    host.innerHTML =
+      '<mark class="jp-hl">a</mark> <mark class="jp-hl">b</mark>';
+    const own = new RenderedHosts(() => undefined);
+    own.record(host, text, analyze(text));
+    const capture = touching([1], host);
+    const commands = setup(capture, capture.adapter, own);
+    expect(commands.label(CommandIds.addNote)).toBe('Edit Note');
+    void commands.execute(CommandIds.addNote);
+    expect(openMark).toHaveBeenCalledWith(
+      capture.adapter,
+      host.querySelectorAll('mark')[1]
+    );
+  });
+
+  it('starts a new note when nothing is touched', () => {
+    const commands = setup(touching([]));
+    expect(commands.label(CommandIds.addNote)).toBe('Add Note');
+    void commands.execute(CommandIds.addNote);
+    expect(openPending).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('failing actions', () => {
+  it('reports a rejected highlight instead of leaving it unhandled', async () => {
+    highlight.mockRejectedValue(new Error('boom'));
+    const commands = setup(captureOf([fakeSource('hello', 0, true)]));
+    await commands.execute(CommandIds.highlight, { color: 'green' });
+    expect(notifyFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a rejected removal too', async () => {
+    remove.mockRejectedValue(new Error('boom'));
+    const source = fakeSource('==x==', 0, true);
+    const capture = captureOf([source]);
+    const touched = { ...capture.segments[0], touched: [0] };
+    const commands = setup({ ...capture, segments: [touched] });
+    await commands.execute(CommandIds.remove);
+    expect(notifyFailure).toHaveBeenCalledTimes(1);
   });
 });

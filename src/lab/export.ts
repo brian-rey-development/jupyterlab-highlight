@@ -6,7 +6,12 @@ import type { IHighlightInfo } from '../tokens';
 import { confirm, replaceFileText } from './confirm';
 import { NOTIFICATION_MS } from './constants';
 import type { RenderedHosts } from './hosts';
-import { listHighlights, skippedSources } from './listing';
+import {
+  ISkippedSource,
+  listHighlights,
+  skippedNames,
+  skippedSources
+} from './listing';
 import type { IPaletteSource, ISettingsSource } from './settings';
 import type { IDocumentAdapter } from './sources';
 
@@ -45,7 +50,7 @@ export interface IExporterDeps extends ISettingsSource, IPaletteSource {
 
 interface IBuiltSheet {
   readonly sheet: string;
-  readonly skipped: number;
+  readonly skipped: readonly ISkippedSource[];
 }
 
 /**
@@ -92,7 +97,7 @@ export class StudySheetExporter implements IExporter {
       const { sheet, skipped } = this._build(adapter);
       Clipboard.copyToSystem(sheet);
       this._notify(trans.__('Study sheet copied to the clipboard.'));
-      this._warnSkipped(skipped);
+      this._warnSkipped(adapter, skipped);
     } catch (error) {
       this._fail(trans.__('Could not copy the study sheet.'), error);
     }
@@ -130,29 +135,34 @@ export class StudySheetExporter implements IExporter {
       items,
       emptyText: trans.__('This document has no highlights yet.')
     });
-    return {
-      sheet: skipped > 0 ? this._withNote(sheet, skipped) : sheet,
-      skipped
-    };
+    const note = this._skippedText(adapter, skipped);
+    return { sheet: note ? `${sheet}\n> ${note}\n` : sheet, skipped };
   }
 
-  private _withNote(sheet: string, skipped: number): string {
-    return `${sheet}\n> ${this._skippedText(skipped)}\n`;
-  }
-
-  private _skippedText(skipped: number): string {
-    return this._deps.trans._n(
-      '%1 section was too large to analyze and is missing from this sheet.',
-      '%1 sections were too large to analyze and are missing from this sheet.',
-      skipped
+  private _skippedText(
+    adapter: IDocumentAdapter,
+    skipped: readonly ISkippedSource[]
+  ): string | null {
+    if (skipped.length === 0) {
+      return null;
+    }
+    const { trans } = this._deps;
+    const names = skippedNames(trans, adapter.isNotebook, skipped);
+    return trans._n(
+      '%1 section was too large to analyze and is missing from this sheet (%2).',
+      '%1 sections were too large to analyze and are missing from this sheet (%2).',
+      skipped.length,
+      names
     );
   }
 
-  private _warnSkipped(skipped: number): void {
-    if (skipped > 0) {
-      Notification.warning(this._skippedText(skipped), {
-        autoClose: NOTIFICATION_MS
-      });
+  private _warnSkipped(
+    adapter: IDocumentAdapter,
+    skipped: readonly ISkippedSource[]
+  ): void {
+    const text = this._skippedText(adapter, skipped);
+    if (text) {
+      Notification.warning(text, { autoClose: NOTIFICATION_MS });
     }
   }
 
@@ -182,7 +192,7 @@ export class StudySheetExporter implements IExporter {
     });
     docManager.openOrReveal(path);
     this._notify(trans.__('Study sheet saved to %1.', path));
-    this._warnSkipped(skipped);
+    this._warnSkipped(adapter, skipped);
   }
 
   private async _target(adapter: IDocumentAdapter): Promise<string | null> {

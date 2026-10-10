@@ -1,7 +1,7 @@
 import type { ReadonlyPartialJSONObject } from '@lumino/coreutils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PALETTE } from '../../core';
-import { DEFAULT_SETTINGS, readSettings } from '../settings';
+import { DEFAULT_SETTINGS, onceDropped, readSettings } from '../settings';
 
 function read(composite: ReadonlyPartialJSONObject) {
   return readSettings({ composite });
@@ -51,5 +51,45 @@ describe('readSettings', () => {
     const settings = read({ tooltipDelay: 60000, defaultColor: 'mauve' });
     expect(settings.tooltipDelay).toBe(DEFAULT_SETTINGS.tooltipDelay);
     expect(settings.defaultColor).toBe(DEFAULT_PALETTE[0].name);
+  });
+});
+
+describe('dropped palette entries', () => {
+  const good = {
+    name: 'ok',
+    // eslint-disable-next-line jupyter/no-untranslated-string -- palette fixture data
+    label: 'Ok',
+    color: '#ffeb3b',
+    darkColor: '#665c00'
+  };
+
+  it('counts invalid entries and duplicates', () => {
+    const onDropped = vi.fn();
+    const palette = [good, { name: 'bad', color: 'url(x)' }, good];
+    readSettings({ composite: { palette } }, onDropped);
+    expect(onDropped).toHaveBeenCalledWith(2);
+  });
+
+  it('counts everything when no entry is valid', () => {
+    const onDropped = vi.fn();
+    readSettings({ composite: { palette: [{}, 5] } }, onDropped);
+    expect(onDropped).toHaveBeenCalledWith(2);
+  });
+
+  it('reports nothing for a clean or missing palette', () => {
+    const onDropped = vi.fn();
+    readSettings({ composite: { palette: [good] } }, onDropped);
+    readSettings({ composite: {} }, onDropped);
+    expect(onDropped).toHaveBeenCalledTimes(2);
+    expect(onDropped).toHaveBeenNthCalledWith(1, 0);
+  });
+});
+
+describe('onceDropped', () => {
+  it('reports a count once until it changes or clears', () => {
+    const report = vi.fn();
+    const watch = onceDropped(report);
+    [2, 2, 0, 2, 3].forEach(watch);
+    expect(report.mock.calls).toEqual([[2], [2], [3]]);
   });
 });

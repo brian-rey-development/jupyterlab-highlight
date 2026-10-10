@@ -1,15 +1,26 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { describe, expect, it } from 'vitest';
 import { analyze, MAX_ANALYZE_LENGTH } from '../../core';
 import { RenderedHosts } from '../hosts';
-import { listHighlights, noteOf, skippedSources } from '../listing';
+import { nullTranslator } from '@jupyterlab/translation';
+import {
+  hasAnyHighlight,
+  listHighlights,
+  noteOf,
+  skippedNames,
+  skippedSources
+} from '../listing';
 import { fakeAdapter, fakeSource } from './fakes';
 
 const hosts = new RenderedHosts(() => undefined);
 const DEFAULT = 'yellow';
 
 describe('listHighlights', () => {
+  it('drops blockquote prefixes from a highlight that spans lines', () => {
+    const adapter = fakeAdapter([fakeSource('> ==first\n> second==')]);
+    const [info] = listHighlights(adapter, DEFAULT, hosts);
+    expect(info.markdown).toBe('first\nsecond');
+  });
+
   it('lists highlights in order with resolved colors', () => {
     const adapter = fakeAdapter([fakeSource('==one== and ==green:two==')]);
     const [first, second] = listHighlights(adapter, 'yellow', hosts);
@@ -94,13 +105,42 @@ describe('skippedSources', () => {
       fakeSource(huge, 0, true),
       fakeSource('==a==', 1, true)
     ]);
-    expect(skippedSources(adapter, hosts)).toBe(1);
+    expect(skippedSources(adapter, hosts)).toEqual([{ index: 0 }]);
     expect(listHighlights(adapter, DEFAULT, hosts)).toHaveLength(1);
   });
 
   it('ignores large sources without any highlight syntax', () => {
     const plain = fakeSource('a'.repeat(MAX_ANALYZE_LENGTH + 1));
-    expect(skippedSources(fakeAdapter([plain]), hosts)).toBe(0);
+    expect(skippedSources(fakeAdapter([plain]), hosts)).toEqual([]);
+  });
+});
+
+describe('skippedNames', () => {
+  const trans = nullTranslator.load('jupyterlab_highlight');
+
+  it('names the cells of a notebook', () => {
+    const skipped = [{ index: 2 }, { index: 6 }];
+    expect(skippedNames(trans, true, skipped)).toBe('Cell 3, Cell 7');
+  });
+
+  it('names the document for a file', () => {
+    expect(skippedNames(trans, false, [{ index: 0 }])).toBe('the document');
+  });
+});
+
+describe('hasAnyHighlight', () => {
+  it('finds a highlight in a later source and stops there', () => {
+    const adapter = fakeAdapter([
+      fakeSource('plain', 0, true),
+      fakeSource('==a==', 1, true)
+    ]);
+    expect(hasAnyHighlight(adapter, hosts)).toBe(true);
+  });
+
+  it('is false for syntax without highlights or an empty document', () => {
+    const adapter = fakeAdapter([fakeSource('**bold**', 0, true)]);
+    expect(hasAnyHighlight(adapter, hosts)).toBe(false);
+    expect(hasAnyHighlight(fakeAdapter([]), hosts)).toBe(false);
   });
 });
 

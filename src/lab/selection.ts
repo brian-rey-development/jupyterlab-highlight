@@ -1,36 +1,14 @@
-import {
-  alignRendered,
-  frontMatterLength,
-  IAnalysis,
-  IRange,
-  mapRenderedRange,
-  overlaps,
-  renderedOffset,
-  wholeRange
-} from '../core';
-import { renderedTokens, selectedTokenRange, tokenChars } from '../dom/text';
-import { analysisFor, tryAnalysisFor } from './analysis';
-import { Classes } from './constants';
+import { IAnalysis, IRange, overlaps, wholeRange } from '../core';
+import { mapSelection } from '../dom/selection-map';
+import { MARK_SELECTOR } from './constants';
 import type { RenderedHosts } from './hosts';
 import { markTarget } from './marks';
 import type { CaptureFailure } from './messages';
+import { ISegment, offsetIn } from './segments';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
-/**
- * A snapshot of one source at capture time. Plans run against `analysis`
- * (the rendered part of the source); `offset` shifts their edits back into
- * the full text, and `text` lets actions refuse when the document changed.
- */
-export interface ISegment {
-  readonly source: IMarkdownSource;
-  readonly text: string;
-  readonly offset: number;
-  readonly analysis: IAnalysis;
-  /** Selected range in `analysis` coordinates, null for a clicked mark. */
-  readonly range: IRange | null;
-  /** Indices of the highlights the selection or click touches. */
-  readonly touched: readonly number[];
-}
+export { offsetIn, segmentOrNull, textSegment } from './segments';
+export type { ISegment } from './segments';
 
 export interface ICapture {
   readonly adapter: IDocumentAdapter;
@@ -39,62 +17,31 @@ export interface ICapture {
   readonly failure: CaptureFailure | null;
 }
 
+export type NoteTarget = 'edit-mark' | 'new' | 'conflict';
+
 const MIN_SOURCES_FOR_GAP = 2;
+const MIN_NOTES_FOR_CONFLICT = 2;
 
-function offsetIn(
-  source: IMarkdownSource,
-  text: string,
-  rendered: string
-): number | null {
-  if (source.isCell) {
-    return text === rendered ? 0 : null;
-  }
-  return renderedOffset(text, rendered);
-}
-
-function fileOffset(
-  source: IMarkdownSource,
-  text: string,
-  hosts: RenderedHosts
-): number {
-  const host = source.host();
-  const state = host ? hosts.get(host) : undefined;
-  const rendered = state ? offsetIn(source, text, state.source) : null;
-  if (rendered !== null) {
-    return rendered;
-  }
-  return source.isCell ? 0 : frontMatterLength(text);
+function noteCount(capture: ICapture): number {
+  return capture.segments.reduce(
+    (total, s) =>
+      total + s.touched.filter(i => s.analysis.highlights[i]?.note).length,
+    0
+  );
 }
 
 /**
- * Segment for a whole source built from its text. The front matter offset
- * comes from what the viewer rendered when it has rendered the source, else
- * from the text itself. Null when the source is too large to analyze.
+ * Where an Add Note request goes. A selection touching exactly one
+ * highlight edits it even when it also selects text, several noted
+ * highlights cannot share one note, anything else starts a new one.
  */
-export function segmentOrNull(
-  source: IMarkdownSource,
-  hosts: RenderedHosts
-): ISegment | null {
-  const text = source.text();
-  const offset = fileOffset(source, text, hosts);
-  const analysis = tryAnalysisFor(text.slice(offset));
-  return analysis
-    ? { source, text, offset, analysis, range: null, touched: [] }
-    : null;
-}
-
-/** Like `segmentOrNull`, with no highlights for a source too large to analyze. */
-export function textSegment(
-  source: IMarkdownSource,
-  hosts: RenderedHosts
-): ISegment {
-  const found = segmentOrNull(source, hosts);
-  if (found) {
-    return found;
+export function noteTarget(capture: ICapture): NoteTarget {
+  const [only] = capture.segments;
+  const single = capture.segments.length === 1 && only.touched.length === 1;
+  if (single) {
+    return 'edit-mark';
   }
-  const text = source.text();
-  const analysis = analysisFor('');
-  return { source, text, offset: 0, analysis, range: null, touched: [] };
+  return noteCount(capture) >= MIN_NOTES_FOR_CONFLICT ? 'conflict' : 'new';
 }
 
 type SegmentResult = ISegment | CaptureFailure | null;
@@ -119,34 +66,6 @@ function hostSnapshot(
   return offset === null
     ? 'stale'
     : { source, text, offset, analysis: state.analysis() };
-}
-
-function alignSelection(
-  host: HTMLElement,
-  range: Range,
-  analysis: IAnalysis
-): IRange | 'blank' | 'unmapped' | null {
-  const tokens = renderedTokens(host);
-  const selected = selectedTokenRange(tokens, range);
-  if (!selected) {
-    return null;
-  }
-  const chars = tokenChars(tokens);
-  const { visible } = analysis;
-  const map = alignRendered(chars, visible);
-  const first = selected.first;
-  const mapped =
-    map && mapRenderedRange(chars, map, visible, first, selected.last);
-  return !mapped || mapped === 'unmatched' ? 'unmapped' : mapped;
-}
-
-function mapSelection(
-  host: HTMLElement,
-  range: Range,
-  analysis: IAnalysis
-): IRange | 'unmapped' | null {
-  const mapped = alignSelection(host, range, analysis);
-  return mapped === 'blank' ? null : mapped;
 }
 
 function selectedSegment(
@@ -235,7 +154,7 @@ export function capture(
   if (range && adapter.widget.node.contains(range.commonAncestorContainer)) {
     return fromRange(adapter, range, hosts);
   }
-  const mark = target?.closest<HTMLElement>(`mark.${Classes.mark}`) ?? null;
+  const mark = target?.closest<HTMLElement>(MARK_SELECTOR) ?? null;
   return mark && adapter.widget.node.contains(mark)
     ? fromMark(adapter, mark, hosts)
     : null;

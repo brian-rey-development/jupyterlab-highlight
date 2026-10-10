@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { ServerConnection } from '@jupyterlab/services';
 import { nullTranslator } from '@jupyterlab/translation';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -221,6 +219,29 @@ describe('StudySheetExporter skipped sources', () => {
     await exporter(host(files)).save(huge());
     expect(files.get('a/big-highlights.md')).toContain('too large to analyze');
     expect(mocks.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the document for a file and the cells for a notebook', async () => {
+    await exporter(host(new Map())).copy(huge());
+    expect(mocks.copy).toHaveBeenCalledWith(
+      expect.stringContaining('(the document)')
+    );
+    mocks.copy.mockClear();
+    const big = `==x== ${'a'.repeat(MAX_ANALYZE_LENGTH)}`;
+    const notebook = fakeAdapter(
+      [
+        fakeSource('==a==', 0, true),
+        fakeSource(big, 1, true),
+        fakeSource(big, 2, true)
+      ],
+      { path: 'a/nb.ipynb', isNotebook: true }
+    );
+    await exporter(host(new Map())).copy(notebook);
+    expect(mocks.copy).toHaveBeenCalledWith(
+      expect.stringContaining(
+        '2 sections were too large to analyze and are missing from this sheet (Cell 2, Cell 3).'
+      )
+    );
   });
 
   it('warns once on copy too', async () => {

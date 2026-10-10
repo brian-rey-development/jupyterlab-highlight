@@ -1,7 +1,7 @@
 import { ISignal, Signal } from '@lumino/signaling';
 import { IAnalysis, IHighlight, overlaps, wholeRange } from '../core';
 import { analysisFor } from './analysis';
-import { Classes, RENDERED_SELECTOR } from './constants';
+import { MARK_SELECTOR, RENDERED_SELECTOR } from './constants';
 
 export interface IRenderedState {
   readonly source: string;
@@ -19,9 +19,7 @@ function collapsed(text: string | null): string {
 }
 
 function ownMarks(host: HTMLElement): HTMLElement[] {
-  const all = Array.from(
-    host.querySelectorAll<HTMLElement>(`mark.${Classes.mark}`)
-  );
+  const all = Array.from(host.querySelectorAll<HTMLElement>(MARK_SELECTOR));
   return all.filter(mark => mark.closest(RENDERED_SELECTOR) === host);
 }
 

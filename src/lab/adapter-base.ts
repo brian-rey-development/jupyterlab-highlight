@@ -1,6 +1,6 @@
 import { ISignal, Signal } from '@lumino/signaling';
 
-interface IChangeSource {
+export interface IChangeSource {
   connect(slot: () => void, thisArg?: object): boolean;
   disconnect(slot: () => void, thisArg?: object): boolean;
 }

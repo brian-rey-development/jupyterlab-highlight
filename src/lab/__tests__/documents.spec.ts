@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { Widget } from '@lumino/widgets';
 import { describe, expect, it, vi } from 'vitest';
 import { TrackedDocuments } from '../documents';

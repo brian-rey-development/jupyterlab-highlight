@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-import './polyfill';
 import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { describe, expect, it, vi } from 'vitest';
 import { analyze } from '../../core';

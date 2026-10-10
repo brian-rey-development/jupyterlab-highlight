@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PALETTE } from '../../core';
 import { HighlightRegistry } from '../registry';

@@ -46,3 +46,12 @@ describe('shared analysis', () => {
     expect(analysisFor('==shared==')).toBe(tryAnalysisFor('==shared=='));
   });
 });
+
+describe('large notebooks', () => {
+  it('does not thrash on many syntax bearing cells', () => {
+    const cache = new AnalysisCache();
+    const cells = Array.from({ length: 100 }, (_, i) => `==cell ${i}==`);
+    const first = cells.map(text => cache.get(text));
+    cells.forEach((text, i) => expect(cache.get(text)).toBe(first[i]));
+  });
+});

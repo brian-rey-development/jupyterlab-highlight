@@ -10,6 +10,8 @@ export type Problem =
   | 'read-only'
   | 'locked'
   | 'parser-error'
+  | 'too-large'
+  | 'edit-failed'
   | 'jump-failed';
 
 type SelectionProblem =
@@ -28,7 +30,8 @@ type HighlightProblem =
   | 'unchanged';
 type StateProblem =
   'stale' | 'not-rendered' | 'jump-failed' | 'invalid-color' | 'invalid-label';
-type RefusalProblem = 'read-only' | 'locked' | 'parser-error';
+type RefusalProblem =
+  'read-only' | 'locked' | 'parser-error' | 'too-large' | 'edit-failed';
 
 function selectionMessages(
   trans: TranslationBundle
@@ -39,7 +42,9 @@ function selectionMessages(
     'outside-text': trans.__(
       'The selection has no text that can be highlighted.'
     ),
-    unmapped: trans.__('Select text outside the generated content.'),
+    unmapped: trans.__(
+      'That text is part of the generated notes section, which cannot be highlighted. Select text in the body.'
+    ),
     'needs-single-block': trans.__(
       'A note can only be attached to a selection within one paragraph.'
     )
@@ -108,6 +113,12 @@ function refusalMessages(
     locked: trans.__('This cell is locked and cannot be edited.'),
     'parser-error': trans.__(
       'The markdown renderer failed while checking this change, so it was not applied.'
+    ),
+    'too-large': trans.__(
+      'This text is too large or too deeply nested to analyze, so it cannot be edited here.'
+    ),
+    'edit-failed': trans.__(
+      'The edit could not be applied because the document is no longer available.'
     )
   };
 }

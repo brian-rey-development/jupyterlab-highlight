@@ -1,4 +1,3 @@
-import './polyfill';
 import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
 import { applyEdits, IEdit } from '../../core';
@@ -51,7 +50,7 @@ class FakeAdapter implements IDocumentAdapter {
   readonly widget = new Widget();
   readonly path: string;
   readonly isNotebook: boolean;
-  readonly readOnly: boolean;
+  readOnly: boolean;
   readonly changed: Signal<IDocumentAdapter, void> = new Signal(this);
 
   constructor(
@@ -71,8 +70,8 @@ class FakeAdapter implements IDocumentAdapter {
     return this._sources;
   }
 
-  sourceOfNode(): IMarkdownSource | null {
-    return null;
+  sourceOfNode(node: Node): IMarkdownSource | null {
+    return this._sources.find(s => s.host()?.contains(node)) ?? null;
   }
 
   transact(fn: () => void): void {

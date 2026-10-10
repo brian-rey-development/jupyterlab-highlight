@@ -1,7 +1,26 @@
-import type { MarkdownDocument } from '@jupyterlab/markdownviewer';
-import { AdapterBase } from './adapter-base';
+import type { Widget } from '@lumino/widgets';
+import { AdapterBase, IChangeSource } from './adapter-base';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 import { isTextModel, textSource } from './text-source';
+
+/** What the adapter reads of a `MarkdownDocument`. */
+export interface IMarkdownDocument extends Widget {
+  readonly context: {
+    readonly path: string;
+    save(): Promise<void>;
+    readonly model: {
+      readonly readOnly: boolean;
+      readonly contentChanged: IChangeSource;
+      readonly sharedModel: unknown;
+    };
+  };
+  readonly content: {
+    readonly node: HTMLElement;
+    readonly renderer: { readonly node: HTMLElement };
+    update(): void;
+  };
+  activate(): void;
+}
 
 export class MarkdownFileAdapter
   extends AdapterBase
@@ -9,7 +28,7 @@ export class MarkdownFileAdapter
 {
   readonly isNotebook = false;
 
-  constructor(readonly widget: MarkdownDocument) {
+  constructor(readonly widget: IMarkdownDocument) {
     super(widget.context.model.contentChanged);
   }
 
@@ -43,7 +62,7 @@ export class MarkdownFileAdapter
   }
 
   private _source(): IMarkdownSource | null {
-    const model: unknown = this.widget.context.model.sharedModel;
+    const model = this.widget.context.model.sharedModel;
     if (!isTextModel(model)) {
       return null;
     }

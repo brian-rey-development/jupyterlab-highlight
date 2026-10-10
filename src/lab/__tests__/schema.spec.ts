@@ -86,6 +86,34 @@ function parseSchema(text: string): IPluginSchema {
   };
 }
 
+const COLORS = [
+  '#fff',
+  '#FFFA',
+  '#fff0a0',
+  '#fff0a080',
+  ' #fff0a0 ',
+  '#ff',
+  '#fffff',
+  '#fffffffff',
+  '#ggg',
+  'fff0a0',
+  'rgb(1, 2, 3)',
+  'rgba(255,255,255,0.5)',
+  'rgba(0, 0, 0, 1)',
+  'rgb( 10 , 20 , 30 )',
+  'rgb(256, 0, 0)',
+  'rgb(255.5, 0, 0)',
+  'rgb(1, 2)',
+  'rgba(1, 2, 3, 1.5)',
+  'rgba(1, 2, 3, .5)',
+  'rgb(-1, 2, 3)',
+  'red',
+  'hsl(0, 100%, 50%)',
+  'url(x)',
+  'rgb(1,2,3);color:red',
+  'transparent'
+];
+
 const schemaPath = resolve(__dirname, '../../../schema/plugin.json');
 const schema = parseSchema(readFileSync(schemaPath, 'utf8'));
 const ajv = new Ajv({ strict: false });
@@ -135,6 +163,20 @@ describe('settings schema', () => {
     expect(validate({ palette: [{ ...entry, pattern: 'zigzag' }] })).toBe(
       false
     );
+  });
+
+  it('accepts the same color forms as the sanitizer', () => {
+    const validate = ajv.compile(schema);
+    const accepted = (color: string, darkColor?: string): boolean =>
+      validate({ palette: [{ name: 'x', color, darkColor }] });
+    const kept = (color: string): boolean =>
+      sanitizePalette([{ name: 'x', color }])[0]?.name === 'x';
+    for (const color of COLORS) {
+      expect([color, accepted(color)]).toEqual([color, kept(color)]);
+    }
+    expect(accepted('#fff', '')).toBe(true);
+    expect(accepted('#fff', 'red')).toBe(false);
+    expect(accepted('')).toBe(false);
   });
 
   it('binds shortcuts to existing commands with distinct keys', () => {

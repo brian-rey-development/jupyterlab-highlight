@@ -8,28 +8,26 @@ import { labelOf } from '../core';
 import type { HighlightActions } from './actions';
 import type { ICaptureReader } from './captures';
 import { CommandIds } from './constants';
-import type { TrackedDocuments } from './documents';
-import type { IExporter } from './export';
-import type { RenderedHosts } from './hosts';
-import { listHighlights } from './listing';
+import {
+  CommandOptions,
+  exportCommands,
+  IExportCommandDeps
+} from './export-commands';
 import { Problem, problemMessage } from './messages';
 import type { NotePopover } from './popover';
 import type { HighlightRegistry } from './registry';
-import type { ICapture } from './selection';
-import type { IDocumentAdapter } from './sources';
+import { refusalOf } from './refusal';
+import { ICapture, noteTarget } from './selection';
 
-type CommandOptions = Parameters<JupyterFrontEnd['commands']['addCommand']>[1];
-
-export interface ICommandDeps {
+export interface ICommandDeps extends IExportCommandDeps {
   readonly app: Pick<JupyterFrontEnd, 'commands'>;
   readonly colors: Pick<HighlightRegistry, 'palette' | 'defaultColor'>;
   readonly captures: ICaptureReader;
-  readonly actions: Pick<HighlightActions, 'highlight' | 'remove' | 'notify'>;
+  readonly actions: Pick<
+    HighlightActions,
+    'highlight' | 'remove' | 'notify' | 'notifyFailure'
+  >;
   readonly popover: Pick<NotePopover, 'openMark' | 'openPending'>;
-  readonly hosts: RenderedHosts;
-  readonly exporter: IExporter;
-  readonly documents: Pick<TrackedDocuments, 'current'>;
-  readonly trans: TranslationBundle;
   readonly palette: ICommandPalette | null;
 }
 
@@ -37,10 +35,10 @@ export function unusableReason(capture: ICapture | null): Problem | null {
   if (capture === null || capture.segments.length === 0) {
     return capture?.failure ?? 'no-selection';
   }
-  if (capture.adapter.readOnly) {
-    return 'read-only';
-  }
-  return capture.segments.some(s => !s.source.isEditable()) ? 'locked' : null;
+  return refusalOf(
+    capture.adapter,
+    capture.segments.map(s => s.source)
+  );
 }
 
 function isUsable(capture: ICapture | null): capture is ICapture {
@@ -60,6 +58,14 @@ function touchesNote(capture: ICapture | null): boolean {
   );
 }
 
+function editsExistingNote(capture: ICapture | null): boolean {
+  return (
+    isUsable(capture) &&
+    noteTarget(capture) === 'edit-mark' &&
+    touchesNote(capture)
+  );
+}
+
 function colorOf(deps: ICommandDeps, args: ReadonlyPartialJSONObject): string {
   const { palette, defaultColor } = deps.colors;
   const wanted = args.color;
@@ -72,9 +78,20 @@ function colorLabel(
   args: ReadonlyPartialJSONObject
 ): string {
   if (typeof args.color !== 'string') {
-    return deps.trans.__('Highlight');
+    return deps.trans.__('Highlight Selection');
   }
   return labelOf(deps.colors.palette, args.color);
+}
+
+async function guarded(
+  deps: ICommandDeps,
+  task: () => Promise<unknown>
+): Promise<void> {
+  try {
+    await task();
+  } catch (error) {
+    deps.actions.notifyFailure(error);
+  }
 }
 
 function caption(deps: ICommandDeps, usual: string): string {
@@ -89,30 +106,37 @@ function highlightCommand(deps: ICommandDeps): CommandOptions {
     caption: () => caption(deps, trans.__('Highlight the selected text')),
     isVisible: () => captures.active() !== null,
     isEnabled: () => isUsable(captures.active()),
-    execute: async args => {
-      const capture = captures.take();
-      if (capture) {
-        await actions.highlight(capture, colorOf(deps, args));
-        return;
-      }
-      actions.notify('no-selection');
-    }
+    execute: args =>
+      guarded(deps, async () => {
+        const capture = captures.take();
+        if (capture) {
+          await actions.highlight(capture, colorOf(deps, args));
+          return;
+        }
+        actions.notify('no-selection');
+      })
   };
 }
 
-function clickedMark(
-  deps: ICommandDeps,
-  capture: ICapture
-): HTMLElement | null {
+function editedMark(deps: ICommandDeps, capture: ICapture): HTMLElement | null {
   const [segment] = capture.segments;
   const host = segment?.source.host();
-  const clicked =
-    capture.segments.length === 1 &&
-    segment.range === null &&
-    segment.touched.length === 1;
-  return clicked && host
-    ? (deps.hosts.get(host)?.marks[segment.touched[0]] ?? null)
-    : null;
+  const state = host ? deps.hosts.get(host) : undefined;
+  return state?.marks[segment.touched[0]] ?? null;
+}
+
+function openTarget(deps: ICommandDeps, capture: ICapture): void {
+  const target = noteTarget(capture);
+  if (target === 'conflict') {
+    deps.actions.notify('conflicting-notes');
+    return;
+  }
+  const mark = target === 'edit-mark' ? editedMark(deps, capture) : null;
+  if (mark) {
+    deps.popover.openMark(capture.adapter, mark);
+    return;
+  }
+  deps.popover.openPending(capture);
 }
 
 function openNote(deps: ICommandDeps, capture: ICapture | null): void {
@@ -120,23 +144,18 @@ function openNote(deps: ICommandDeps, capture: ICapture | null): void {
     deps.actions.notify('no-selection');
     return;
   }
-  const mark = clickedMark(deps, capture);
-  if (mark) {
-    deps.popover.openMark(capture.adapter, mark);
-    return;
-  }
   if (capture.failure) {
     deps.actions.notify(capture.failure);
     return;
   }
-  deps.popover.openPending(capture);
+  openTarget(deps, capture);
 }
 
 function addNoteCommand(deps: ICommandDeps): CommandOptions {
   const { trans, captures } = deps;
   return {
     label: () =>
-      touchesNote(captures.active())
+      editsExistingNote(captures.active())
         ? trans.__('Edit Note')
         : trans.__('Add Note'),
     caption: () =>
@@ -155,61 +174,24 @@ function removeCommand(deps: ICommandDeps): CommandOptions {
     caption: deps.trans.__('Remove the highlight under the selection'),
     isVisible: present,
     isEnabled: present,
-    execute: async () => {
-      const capture = captures.take();
-      if (capture) {
-        await deps.actions.remove(capture);
-        return;
-      }
-      deps.actions.notify('no-highlight');
-    }
-  };
-}
-
-function hasHighlights(deps: ICommandDeps): boolean {
-  const adapter = deps.documents.current();
-  if (!adapter) {
-    return false;
-  }
-  const { defaultColor } = deps.colors;
-  return listHighlights(adapter, defaultColor, deps.hosts).length > 0;
-}
-
-function exportCommand(
-  deps: ICommandDeps,
-  label: string,
-  run: (adapter: IDocumentAdapter) => Promise<void>
-): CommandOptions {
-  return {
-    label,
-    isEnabled: () => hasHighlights(deps),
-    execute: async () => {
-      const adapter = deps.documents.current();
-      if (adapter) {
-        await run(adapter);
-      }
-    }
+    execute: () =>
+      guarded(deps, async () => {
+        const capture = captures.take();
+        if (capture) {
+          await deps.actions.remove(capture);
+          return;
+        }
+        deps.actions.notify('no-highlight');
+      })
   };
 }
 
 function definitions(deps: ICommandDeps): [string, CommandOptions][] {
-  const { trans, exporter } = deps;
   return [
     [CommandIds.highlight, highlightCommand(deps)],
     [CommandIds.addNote, addNoteCommand(deps)],
     [CommandIds.remove, removeCommand(deps)],
-    [
-      CommandIds.exportClipboard,
-      exportCommand(deps, trans.__('Copy Study Sheet to Clipboard'), a =>
-        exporter.copy(a)
-      )
-    ],
-    [
-      CommandIds.exportFile,
-      exportCommand(deps, trans.__('Save Study Sheet as Markdown'), a =>
-        exporter.save(a)
-      )
-    ]
+    ...exportCommands(deps)
   ];
 }
 

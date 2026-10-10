@@ -4,9 +4,9 @@ import {
   changedBlocks,
   IAnalysis,
   renderSource,
-  stripHighlightTags
+  stripHighlightTags,
+  tryAnalyze
 } from '../core';
-import { tryAnalysisFor } from './analysis';
 
 const ID_ATTRIBUTES = / (?:id|data-jupyter-id)="[^"]*"/g;
 
@@ -21,7 +21,7 @@ async function blockHtml(
   parser: IRenderMime.IMarkdownParser,
   markdown: string
 ): Promise<string> {
-  const analysis = tryAnalysisFor(markdown);
+  const analysis = tryAnalyze(markdown);
   const { text } = removeMath(analysis ? renderSource(analysis) : markdown);
   const html = await parser.render(text);
   return stripHighlightTags(html).replace(ID_ATTRIBUTES, '');

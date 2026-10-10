@@ -8,7 +8,8 @@ import {
   planRemoveAt,
   PlanResult
 } from '../core';
-import type { ISegment } from './selection';
+import type { ISegment } from './segments';
+import type { IMarkdownSource } from './sources';
 
 export interface IStep {
   readonly segment: ISegment;
@@ -28,8 +29,12 @@ export function shifted(edits: readonly IEdit[], offset: number): IEdit[] {
   }));
 }
 
+export function isStale(source: IMarkdownSource, text: string): boolean {
+  return !source.isAlive() || source.text() !== text;
+}
+
 export function isCurrent(segment: ISegment): boolean {
-  return segment.source.isAlive() && segment.source.text() === segment.text;
+  return !isStale(segment.source, segment.text);
 }
 
 export function removeStep(segment: ISegment): IStep {
