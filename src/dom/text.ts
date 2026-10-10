@@ -1,5 +1,4 @@
-import type { RenderedChar } from '../core/align';
-import { appendAll } from '../core/list';
+import type { RenderedChar } from '../core';
 
 /** Rendered as something other than text, so treated as one opaque unit. */
 const OPAQUE_SELECTOR = [
@@ -39,12 +38,14 @@ function elementPoints(
   };
 }
 
-function textTokens(node: Text): IRenderedToken[] {
-  return Array.from({ length: node.data.length }, (_, index) => ({
-    char: node.data[index],
-    start: { node, offset: index },
-    end: { node, offset: index + 1 }
-  }));
+function pushTextTokens(node: Text, out: IRenderedToken[]): void {
+  for (let index = 0; index < node.data.length; index += 1) {
+    out.push({
+      char: node.data[index],
+      start: { node, offset: index },
+      end: { node, offset: index + 1 }
+    });
+  }
 }
 
 function isText(node: Node): node is Text {
@@ -57,7 +58,7 @@ function isElement(node: Node): node is Element {
 
 function collect(node: Node, parent: Node, out: IRenderedToken[]): void {
   if (isText(node)) {
-    appendAll(out, textTokens(node));
+    pushTextTokens(node, out);
     return;
   }
   if (!isElement(node)) {

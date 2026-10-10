@@ -1,5 +1,5 @@
 import { normalizeNote } from './notes';
-import { openMarker, MARKER } from './syntax';
+import { HORIZONTAL_SPACE, MARKER, openMarker } from './syntax';
 
 export interface IStudyItem {
   /** Highlighted content as markdown, inline formatting included. */
@@ -21,10 +21,41 @@ export interface IStudySheet {
 }
 
 const NOTE_INDENT = '  ';
-const LINE_BREAKS = /[ \t]*(?:\\|  +)?\r?\n[ \t]*/g;
+const LINE_BREAK = /\r?\n/;
+const BACKSLASH = '\\';
 
+function trimLeading(line: string): string {
+  let start = 0;
+  while (start < line.length && HORIZONTAL_SPACE.has(line[start])) {
+    start += 1;
+  }
+  return line.slice(start);
+}
+
+/** Drops a hard break marker (backslash) and the blanks around it. */
+function trimTrailing(line: string): string {
+  let end = line.length;
+  if (line[end - 1] === BACKSLASH) {
+    end -= 1;
+  }
+  while (end > 0 && HORIZONTAL_SPACE.has(line[end - 1])) {
+    end -= 1;
+  }
+  return line.slice(0, end);
+}
+
+/* Line by line rather than one global pattern, which is cubic on long
+   runs of spaces. */
 function inline(markdown: string): string {
-  return markdown.replace(LINE_BREAKS, ' ').trim();
+  const lines = markdown.split(LINE_BREAK);
+  const last = lines.length - 1;
+  return lines
+    .map((line, i) => {
+      const head = i === 0 ? line : trimLeading(line);
+      return i === last ? head : trimTrailing(head);
+    })
+    .join(' ')
+    .trim();
 }
 
 function details(item: IStudyItem): string {

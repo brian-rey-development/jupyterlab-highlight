@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { parseColor } from '../contrast';
 import { contrastRatio } from './contrast-helpers';
 import { studySheet } from '../export';
@@ -192,5 +193,42 @@ describe('study sheet', () => {
         items: []
       })
     ).toBe('# t\n\nNothing yet.\n');
+  });
+
+  const LINE_BREAKS = /[ \t]*(?:\\|  +)?\r?\n[ \t]*/g;
+  const lineOf = (markdown: string) =>
+    studySheet({
+      title: 't',
+      defaultColor: 'yellow',
+      emptyText: '',
+      items: [{ markdown, color: 'yellow', label: '', note: null }]
+    }).split('\n')[2];
+
+  it('collapses line breaks like the reference pattern', () => {
+    const piece = fc.constantFrom(
+      ' ',
+      '  ',
+      '\t',
+      '\\',
+      '\n',
+      '\r\n',
+      'a',
+      '\r'
+    );
+    fc.assert(
+      fc.property(fc.array(piece, { maxLength: 24 }), parts => {
+        const markdown = parts.join('');
+        const expected = markdown.replace(LINE_BREAKS, ' ').trim();
+        return lineOf(markdown) === `- ==${expected}==`;
+      }),
+      { numRuns: 20000 }
+    );
+  });
+
+  it('collapses long runs of spaces in linear time', () => {
+    const start = performance.now();
+    const line = lineOf(`a${' '.repeat(20_000)}b\n${' '.repeat(20_000)}c`);
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(line).toBe(`- ==a${' '.repeat(20_000)}b c==`);
   });
 });

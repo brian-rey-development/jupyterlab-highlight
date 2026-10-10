@@ -1,10 +1,9 @@
 import type { Nodes } from 'mdast';
 import type { IAnalysis, IContainer } from '../model';
 import { IRange } from '../range';
+import { WHITESPACE } from '../syntax';
 import { isLowSurrogate } from '../unicode';
 import { childrenOf, isPhrasingParent, nodeRange } from '../tree';
-
-const WHITESPACE = /\s/;
 
 interface INormalized {
   readonly range: IRange;

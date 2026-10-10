@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { alignRendered, mapRenderedRange, RenderedChar } from '../align';
 import { analyze } from '../analyze';
-import { applyEdits, diffText, matchSequences } from '../diff';
+import { applyEdits, diffText } from '../diff';
+import { matchSequences } from '../myers';
 import { markdownDocument } from './arbitraries';
 
 describe('diff', () => {
@@ -26,6 +27,49 @@ describe('diff', () => {
   it('never splits a surrogate pair', () => {
     const edits = diffText('a😀b', 'a😃b');
     expect(edits).toEqual([{ start: 1, end: 3, text: '😃' }]);
+  });
+
+  it('produces sorted, disjoint edits that never create lone surrogates', () => {
+    const unit = fc.constantFrom('a', 'b', '👍', '😀', '✅', ' ', '\n');
+    const text = fc.array(unit, { maxLength: 24 }).map(parts => parts.join(''));
+    const lone =
+      /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    fc.assert(
+      fc.property(text, text, (a, b) => {
+        const edits = diffText(a, b);
+        const ordered = edits.every(
+          (e, i) => i === 0 || edits[i - 1].end < e.start
+        );
+        const bounded = edits.every(e => !lone.test(a.slice(e.start, e.end)));
+        const result = applyEdits(a, edits);
+        const reversed = applyEdits(a, [...edits].reverse());
+        return (
+          ordered &&
+          bounded &&
+          result === b &&
+          reversed === b &&
+          !lone.test(result)
+        );
+      }),
+      { numRuns: 3000 }
+    );
+  });
+
+  it('keeps emoji replacements whole', () => {
+    expect(applyEdits('👍', diffText('👍', 'x😀'))).toBe('x😀');
+    const before = 'see ==a b==[^hl-1] now\n\n[^hl-1]: 👍\n';
+    const after = 'see ==a b==[^hl-1] now\n\n[^hl-1]: ✅ 😀\n';
+    expect(applyEdits(before, diffText(before, after))).toBe(after);
+  });
+
+  it('diffs a huge unrelated note quickly with a single replacement', () => {
+    const before = `x\n\n[^a]: ${'ab'.repeat(20_000)}\n`;
+    const after = `x\n\n[^a]: ${'cd'.repeat(20_000)}\n`;
+    const start = performance.now();
+    const edits = diffText(before, after);
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(applyEdits(before, edits)).toBe(after);
+    expect(edits).toHaveLength(1);
   });
 
   it('gives up beyond the distance budget', () => {

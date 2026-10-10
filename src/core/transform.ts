@@ -1,5 +1,6 @@
 import { applyEdits, IEdit } from './diff';
 import type { IAnalysis, IHighlight } from './model';
+import { definitionRanges } from './noteindex';
 import { containsRange, IRange } from './range';
 import { MARKER } from './syntax';
 
@@ -50,10 +51,19 @@ export function stripHighlightTags(html: string): string {
 }
 
 function attachedDefinitions(analysis: IAnalysis): IRange[] {
-  const attached = new Set(analysis.highlights.map(h => h.note?.identifier));
-  return [...analysis.definitions.values()]
-    .filter(def => attached.has(def.identifier))
-    .map(def => def.range);
+  const attached = new Set(
+    analysis.highlights.flatMap(h => (h.note ? [h.note.identifier] : []))
+  );
+  return definitionRanges(analysis, attached);
+}
+
+function orphanEscapes(analysis: IAnalysis): IEdit[] {
+  const orphans = new Set(analysis.orphans.map(def => def.identifier));
+  return definitionRanges(analysis, orphans).map(range => ({
+    start: range.start,
+    end: range.start,
+    text: ESCAPE
+  }));
 }
 
 function highlightEdits(analysis: IAnalysis, h: IHighlight): IEdit[] {
@@ -79,11 +89,7 @@ export function renderSource(analysis: IAnalysis): string {
     ...analysis.highlights
       .flatMap(h => highlightEdits(analysis, h))
       .filter(outsideRemoved),
-    ...analysis.orphans.map(def => ({
-      start: def.range.start,
-      end: def.range.start,
-      text: ESCAPE
-    }))
+    ...orphanEscapes(analysis)
   ];
   return applyEdits(analysis.source, edits);
 }

@@ -58,6 +58,14 @@ export type IVisibleToken =
       readonly start: number;
       readonly end: number;
       readonly container: number | null;
+    }
+  | {
+      /** Text of a raw HTML block: rendered, but never selectable here. */
+      readonly kind: 'foreign';
+      readonly char: string;
+      readonly start: number;
+      readonly end: number;
+      readonly container: null;
     };
 
 export interface IAnalysis {
@@ -65,7 +73,7 @@ export interface IAnalysis {
   readonly tree: Root;
   readonly highlights: readonly IHighlight[];
   readonly definitions: ReadonlyMap<string, INoteDefinition>;
-  /** Definitions with the note prefix that nothing references. */
+  /** Definitions that nothing references, whatever their label. */
   readonly orphans: readonly INoteDefinition[];
   readonly containers: readonly IContainer[];
   /** Rendered text in document order, mapped back to the source. */

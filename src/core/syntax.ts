@@ -5,6 +5,9 @@ export const MARKER_CHAR = '=';
 const COLOR_SEPARATOR = ':';
 export const DEFAULT_NOTE_LABEL_PREFIX = 'hl-';
 
+export const WHITESPACE = /\s/;
+export const HORIZONTAL_SPACE = new Set([' ', '\t']);
+
 const COLOR_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const COLOR_PREFIX = /^([a-z][a-z0-9-]{0,31}):(?=\S)/;
 const NOTE_LABEL = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;

@@ -8,13 +8,13 @@ import {
   danglingReferenceAt,
   MARKER,
   MARKER_CHAR,
-  normalizeLabel
+  normalizeLabel,
+  WHITESPACE
 } from './syntax';
-import { childrenOf, isPhrasingParent } from './tree';
+import { childrenOf, isPhrasingParent, nodeRange } from './tree';
 import { MASK_ON } from './mask';
 
 const LOOKAHEAD = 80;
-const WHITESPACE = /\s/;
 
 export interface IScanContext {
   readonly source: string;
@@ -143,6 +143,17 @@ function pairRuns(ctx: IScanContext, runs: readonly IRun[]): IHighlightDraft[] {
   return drafts;
 }
 
+const LINK_OPEN = '[';
+
+/* Links written as a bare URL or `<url>` have their text taken from the
+   address, so a `==` inside it is part of the URL and not a marker. */
+function isScannable(ctx: IScanContext, node: Nodes): boolean {
+  return (
+    isPhrasingParent(node) &&
+    (node.type !== 'link' || ctx.source[nodeRange(node).start] === LINK_OPEN)
+  );
+}
+
 /**
  * Find highlights among the direct children of `parent`, recursing into
  * inline parents (emphasis, links...). Markers only pair with markers
@@ -157,7 +168,7 @@ export function scanPhrasing(
   for (const child of childrenOf(parent)) {
     if (child.type === 'text') {
       appendAll(runs, runsInText(ctx, child));
-    } else if (isPhrasingParent(child)) {
+    } else if (isScannable(ctx, child)) {
       appendAll(nested, scanPhrasing(ctx, child));
     }
   }

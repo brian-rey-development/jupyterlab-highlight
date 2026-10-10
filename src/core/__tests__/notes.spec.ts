@@ -6,12 +6,8 @@ import {
   parseDefinitionBody,
   serializeDefinition
 } from '../notes';
-import {
-  planHighlightWithNote,
-  planRecolorWithNote,
-  planRemoveNote,
-  planSetNote
-} from '../plan/note';
+import { planHighlightWithNote, planRecolorWithNote } from '../plan/compound';
+import { planRemoveNote, planSetNote } from '../plan/note';
 import { planHighlight } from '../plan/highlight';
 import { planRecolor } from '../plan/recolor';
 import { planDeleteDefinition, planRemove, planRemoveAt } from '../plan/remove';

@@ -44,24 +44,32 @@ function decodeReference(match: RegExpExecArray): string | null {
   return named === false ? null : named;
 }
 
+/** The character reference written at `at`, decoded, or null. */
+export function referenceAt(
+  source: string,
+  at: number
+): { readonly text: string; readonly end: number } | null {
+  const match = CHARACTER_REFERENCE.exec(
+    source.slice(at, at + MAX_REFERENCE_LENGTH)
+  );
+  const text = match ? decodeReference(match) : null;
+  return match && text ? { text, end: at + match[0].length } : null;
+}
+
 function referenceStep(
   source: string,
   at: number,
   value: string,
   index: number
 ): IStep | null {
-  const match = CHARACTER_REFERENCE.exec(
-    source.slice(at, at + MAX_REFERENCE_LENGTH)
-  );
-  const decoded = match ? decodeReference(match) : null;
-  if (!match || !decoded || !value.startsWith(decoded, index)) {
+  const reference = referenceAt(source, at);
+  if (!reference || !value.startsWith(reference.text, index)) {
     return null;
   }
-  const end = at + match[0].length;
-  const span = { start: at, end, literal: false };
+  const span = { start: at, end: reference.end, literal: false };
   return {
-    spans: Array.from({ length: decoded.length }, () => span),
-    next: end
+    spans: Array.from({ length: reference.text.length }, () => span),
+    next: reference.end
   };
 }
 
@@ -99,6 +107,24 @@ function stepAt(
   return literalStep(source, at, char);
 }
 
+function mapWith(
+  within: IRange,
+  value: string,
+  stepOf: (at: number, index: number) => IStep | null
+): ICharSpan[] | null {
+  const spans: ICharSpan[] = [];
+  let at = within.start;
+  while (spans.length < value.length) {
+    if (at >= within.end) {
+      return null;
+    }
+    const step = stepOf(at, spans.length);
+    appendAll(spans, step?.spans ?? []);
+    at = step ? step.next : at + 1;
+  }
+  return spans;
+}
+
 /**
  * Map every UTF-16 unit of `value` (an mdast node value) to the source
  * slice that produced it. Source characters that do not produce output,
@@ -110,15 +136,21 @@ export function mapValue(
   within: IRange,
   value: string
 ): ICharSpan[] | null {
-  const spans: ICharSpan[] = [];
-  let at = within.start;
-  while (spans.length < value.length) {
-    if (at >= within.end) {
-      return null;
-    }
-    const step = stepAt(source, at, value, spans.length);
-    appendAll(spans, step?.spans ?? []);
-    at = step ? step.next : at + 1;
-  }
-  return spans;
+  return mapWith(within, value, (at, index) =>
+    stepAt(source, at, value, index)
+  );
+}
+
+/**
+ * Like `mapValue` for values that are literal source text, such as code,
+ * where `&amp;` and `\d` mean exactly what they say.
+ */
+export function mapLiteral(
+  source: string,
+  within: IRange,
+  value: string
+): ICharSpan[] | null {
+  return mapWith(within, value, (at, index) =>
+    literalStep(source, at, value[index])
+  );
 }

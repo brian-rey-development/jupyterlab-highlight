@@ -1,3 +1,4 @@
+import { codeSpanRanges } from './codespans';
 import { IRange } from './range';
 
 /*
@@ -11,7 +12,6 @@ const MATH_SPLIT =
   /(\$\$?|\\(?:begin|end)\{[a-z]*\*?\}|\\[{}$]|[{}]|(?:\n\s*)+|@@\d+@@|\\\\(?:\(|\)|\[|\]))/gi;
 const PARAGRAPH_BREAK = /\n[^\n\r]*\r?\n/;
 const FENCED_CODE = /^(`{3,}|~{3,})[^`\n]*\n[\s\S]*?^\1`*$/gm;
-const CODE_SPAN = /(^|[^\\])(`+)([^\n]*?[^`\n])\2(?!`)/gm;
 const MASK = '\u0002';
 const BEGIN_LENGTH = '\\begin'.length;
 
@@ -33,12 +33,28 @@ interface IState {
  * span match (including the character matched before the span) stops
  * acting as a math delimiter. Masking keeps offsets unchanged.
  */
+function maskDollars(text: string): string {
+  return text.replace(/\$/g, MASK);
+}
+
+function maskRanges(text: string, ranges: readonly IRange[]): string {
+  const parts: string[] = [];
+  let at = 0;
+  for (const range of ranges) {
+    parts.push(text.slice(at, range.start));
+    parts.push(maskDollars(text.slice(range.start, range.end)));
+    at = range.end;
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
+}
+
 function maskCode(text: string): string {
   if (!text.includes('`') && !text.includes('~~~')) {
     return text;
   }
-  const mask = (whole: string) => whole.replace(/\$/g, MASK);
-  return text.replace(FENCED_CODE, mask).replace(CODE_SPAN, mask);
+  const fenced = text.replace(FENCED_CODE, whole => maskDollars(whole));
+  return maskRanges(fenced, codeSpanRanges(fenced));
 }
 
 function tokenize(text: string): IToken[] {

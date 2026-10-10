@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import fc from 'fast-check';
 import { alignRendered, mapRenderedRange } from '../../core/align';
 import { analyze } from '../../core/analyze';

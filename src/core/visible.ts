@@ -1,5 +1,6 @@
-import type { Code, InlineCode, Nodes, Text } from 'mdast';
-import { ICharSpan, mapValue } from './charmap';
+import type { Code, Html, InlineCode, Nodes, Text } from 'mdast';
+import { ICharSpan, mapLiteral, referenceAt } from './charmap';
+import { htmlTextIndices } from './htmltext';
 import type { IVisibleToken } from './model';
 import { IRange } from './range';
 import { childrenOf, nodeRange } from './tree';
@@ -7,7 +8,6 @@ import { MASK_ON } from './mask';
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const SKIPPED = new Set([
-  'html',
   'image',
   'imageReference',
   'break',
@@ -80,7 +80,7 @@ function emitCode(
   container: number | null
 ): void {
   const body = codeBody(emitter.ctx.source, node);
-  const spans = mapValue(emitter.ctx.source, body, node.value) ?? [];
+  const spans = mapLiteral(emitter.ctx.source, body, node.value) ?? [];
   spans.forEach((span, index) => {
     emitter.out.push({
       kind: 'char',
@@ -89,6 +89,30 @@ function emitCode(
       container
     });
   });
+}
+
+function pushForeign(emitter: IEmitter, char: string, span: IRange): void {
+  emitter.out.push({ kind: 'foreign', char, ...span, container: null });
+}
+
+function emitHtml(emitter: IEmitter, node: Html): void {
+  const { source } = emitter.ctx;
+  const spans = mapLiteral(source, nodeRange(node), node.value) ?? [];
+  const indices = htmlTextIndices(node.value);
+  for (let i = 0; i < indices.length; i += 1) {
+    const at = indices[i];
+    const reference =
+      node.value[at] === '&' ? referenceAt(node.value, at) : null;
+    if (reference === null) {
+      pushForeign(emitter, node.value[at], spans[at]);
+      continue;
+    }
+    const last = spans[reference.end - 1];
+    for (const char of reference.text.split('')) {
+      pushForeign(emitter, char, { start: spans[at].start, end: last.end });
+    }
+    i += reference.end - at - 1;
+  }
 }
 
 function emitRaw(
@@ -136,6 +160,26 @@ function isFootnoteNode(node: Nodes): boolean {
   );
 }
 
+type Leaf = Text | Html | Code | InlineCode;
+
+function isLeaf(node: Nodes): node is Leaf {
+  return ['text', 'html', 'inlineCode', 'code'].includes(node.type);
+}
+
+function emitLeaf(
+  emitter: IEmitter,
+  node: Leaf,
+  container: number | null
+): void {
+  if (node.type === 'text') {
+    emitText(emitter, node, container);
+  } else if (node.type === 'html') {
+    emitHtml(emitter, node);
+  } else {
+    emitCode(emitter, node, node.type === 'code' ? null : container);
+  }
+}
+
 /** Emits what `node` itself shows and returns whether to visit its children. */
 function emitNode(
   emitter: IEmitter,
@@ -145,12 +189,8 @@ function emitNode(
   if (SKIPPED.has(node.type)) {
     return false;
   }
-  if (node.type === 'text') {
-    emitText(emitter, node, container);
-    return false;
-  }
-  if (node.type === 'inlineCode' || node.type === 'code') {
-    emitCode(emitter, node, node.type === 'code' ? null : container);
+  if (isLeaf(node)) {
+    emitLeaf(emitter, node, container);
     return false;
   }
   return !(isFootnoteNode(node) && emitFootnote(emitter, node, container));
@@ -188,37 +228,4 @@ export function visibleTokens(
   const emitter: IEmitter = { ctx, out: [], lastMath: 0 };
   emitTree(emitter, root);
   return sortedByStart(emitter.out);
-}
-
-function firstStartingAt(tokens: readonly IVisibleToken[], at: number) {
-  let low = 0;
-  let high = tokens.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (tokens[mid].start < at) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-}
-
-export function visibleText(
-  tokens: readonly IVisibleToken[],
-  within: IRange
-): string {
-  let text = '';
-  for (
-    let i = firstStartingAt(tokens, within.start);
-    i < tokens.length;
-    i += 1
-  ) {
-    const token = tokens[i];
-    if (token.start >= within.end) {
-      break;
-    }
-    text += token.kind === 'char' && token.end <= within.end ? token.char : '';
-  }
-  return text.replace(/\s+/g, ' ').trim();
 }

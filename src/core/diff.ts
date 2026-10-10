@@ -1,4 +1,4 @@
-import { isLowSurrogate } from './unicode';
+import { commonPrefix, commonSuffix, Matches, matchSequences } from './myers';
 
 export interface IEdit {
   readonly start: number;
@@ -6,216 +6,111 @@ export interface IEdit {
   readonly text: string;
 }
 
-/** Index pairs (a, b) of elements matched by a shortest edit script. */
-type Matches = ReadonlyArray<readonly [number, number]>;
+const MAX_DIFF_DISTANCE = 2000;
 
-const DEFAULT_MAX_EDIT_DISTANCE = 4000;
+interface IPoints {
+  readonly chars: string[];
+  readonly offsets: number[];
+}
 
-function commonPrefix<T>(a: readonly T[], b: readonly T[]): number {
-  let length = 0;
-  while (length < a.length && length < b.length && a[length] === b[length]) {
-    length += 1;
+/* Diffing code points rather than UTF-16 units keeps every edit boundary
+   on a character boundary, so no intermediate state holds a lone surrogate
+   and edits cannot overlap inside a pair. */
+function toPoints(text: string): IPoints {
+  const chars = Array.from(text);
+  const offsets: number[] = [];
+  let at = 0;
+  for (const char of chars) {
+    offsets.push(at);
+    at += char.length;
   }
-  return length;
+  offsets.push(at);
+  return { chars, offsets };
 }
 
-function commonSuffix<T>(
-  a: readonly T[],
-  b: readonly T[],
-  prefix: number
-): number {
-  let length = 0;
-  while (
-    length < a.length - prefix &&
-    length < b.length - prefix &&
-    a[a.length - 1 - length] === b[b.length - 1 - length]
-  ) {
-    length += 1;
-  }
-  return length;
-}
-
-function snake<T>(
-  a: readonly T[],
-  b: readonly T[],
-  x: number,
-  y: number
-): number {
-  while (x < a.length && y < b.length && a[x] === b[y]) {
-    x += 1;
-    y += 1;
-  }
-  return x;
-}
-
-function movesDown(
-  v: Int32Array,
-  offset: number,
-  k: number,
-  d: number
-): boolean {
-  return k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]);
-}
-
-function furthestReach<T>(
-  a: readonly T[],
-  b: readonly T[],
-  v: Int32Array,
-  offset: number,
-  d: number,
-  k: number
-): number {
-  const x0 = movesDown(v, offset, k, d)
-    ? v[offset + k + 1]
-    : v[offset + k - 1] + 1;
-  return snake(a, b, x0, x0 - k);
-}
-
-function forward<T>(
-  a: readonly T[],
-  b: readonly T[],
-  maxD: number
-): Int32Array[] | null {
-  const offset = a.length + b.length + 1;
-  const v = new Int32Array(2 * offset + 1);
-  const trace: Int32Array[] = [];
-  for (let d = 0; d <= maxD; d += 1) {
-    trace.push(v.slice(offset - d - 1, offset + d + 2));
-    for (let k = -d; k <= d; k += 2) {
-      const x = furthestReach(a, b, v, offset, d, k);
-      v[offset + k] = x;
-      if (x >= a.length && x - k >= b.length) {
-        return trace;
-      }
-    }
-  }
-  return null;
-}
-
-function traceAt(v: Int32Array, d: number, k: number): number {
-  return v[k + d + 1];
-}
-
-function previousDiagonal(v: Int32Array, d: number, k: number): number {
-  const down =
-    k === -d || (k !== d && traceAt(v, d, k - 1) < traceAt(v, d, k + 1));
-  return down ? k + 1 : k - 1;
-}
-
-function pushDiagonal(
-  pairs: Array<[number, number]>,
-  x: number,
-  y: number,
-  prevX: number,
-  prevY: number
-): void {
-  while (x > prevX && y > prevY) {
-    pairs.push([--x, --y]);
-  }
-}
-
-function backtrack<T>(
-  a: readonly T[],
-  b: readonly T[],
-  trace: Int32Array[]
-): Array<[number, number]> {
-  const pairs: Array<[number, number]> = [];
-  let x = a.length;
-  let y = b.length;
-  for (let d = trace.length - 1; d >= 0; d -= 1) {
-    const v = trace[d];
-    const prevK = previousDiagonal(v, d, x - y);
-    const prevX = d === 0 ? 0 : traceAt(v, d, prevK);
-    const prevY = d === 0 ? 0 : prevX - prevK;
-    pushDiagonal(pairs, x, y, prevX, prevY);
-    x = prevX;
-    y = prevY;
-  }
-  return pairs.reverse();
-}
-
-function diagonal(startA: number, startB: number, length: number): Matches {
-  return Array.from({ length }, (_, i) => [startA + i, startB + i] as const);
-}
-
-/**
- * Myers' O((N+M)D) diff. Returns null when more than `maxD` insertions
- * and deletions would be needed, which callers treat as "too different".
- */
-export function matchSequences<T>(
-  a: readonly T[],
-  b: readonly T[],
-  maxD = DEFAULT_MAX_EDIT_DISTANCE
-): Matches | null {
-  const prefix = commonPrefix(a, b);
-  const suffix = commonSuffix(a, b, prefix);
-  const midA = a.slice(prefix, a.length - suffix);
-  const midB = b.slice(prefix, b.length - suffix);
-  const trace = forward(midA, midB, maxD);
-  if (trace === null) {
-    return null;
-  }
-  const head = diagonal(0, 0, prefix);
-  const middle = backtrack(midA, midB, trace).map(
-    ([x, y]) => [x + prefix, y + prefix] as const
-  );
-  const tail = diagonal(a.length - suffix, b.length - suffix, suffix);
-  return [...head, ...middle, ...tail];
-}
-
-/* Edits are applied to collaborative text one by one, so their bounds must
-   never split a surrogate pair or an intermediate state would hold a lone
-   surrogate that cannot be encoded. */
-function widen(
-  before: string,
-  after: string,
-  edit: IEdit,
-  shift: number
+function replaceMiddle(
+  a: IPoints,
+  b: IPoints,
+  from: readonly [number, number],
+  to: readonly [number, number]
 ): IEdit {
-  const back = isLowSurrogate(before, edit.start) ? 1 : 0;
-  const ahead = isLowSurrogate(before, edit.end) ? 1 : 0;
-  const start = edit.start - back;
-  const end = edit.end + ahead;
-  const from = start + shift;
   return {
-    start,
-    end,
-    text: after.slice(from, from + edit.text.length + back + ahead)
+    start: a.offsets[from[0]],
+    end: a.offsets[to[0]],
+    text: b.chars.slice(from[1], to[1]).join('')
   };
 }
 
-export function diffText(before: string, after: string): IEdit[] {
-  const raw = rawDiff(before, after);
-  let shift = 0;
-  return raw.map(edit => {
-    const widened = widen(before, after, edit, shift);
-    shift += edit.text.length - (edit.end - edit.start);
-    return widened;
-  });
+function shifted(
+  matches: Matches,
+  by: number
+): Array<readonly [number, number]> {
+  return matches.map(([i, j]) => [i + by, j + by] as const);
 }
 
-function rawDiff(before: string, after: string): IEdit[] {
-  const matches =
-    matchSequences(before.split(''), after.split(''), Infinity) ?? [];
+function editsFromMatches(
+  a: IPoints,
+  b: IPoints,
+  matches: Matches,
+  prefix: number,
+  suffix: number
+): IEdit[] {
   const edits: IEdit[] = [];
-  let a = 0;
-  let b = 0;
-  for (const [x, y] of [...matches, [before.length, after.length] as const]) {
-    if (x > a || y > b) {
-      edits.push({ start: a, end: x, text: after.slice(b, y) });
+  let x = prefix;
+  let y = prefix;
+  const ends = [a.chars.length - suffix, b.chars.length - suffix] as const;
+  for (const [mx, my] of [...shifted(matches, prefix), ends]) {
+    if (mx > x || my > y) {
+      edits.push(replaceMiddle(a, b, [x, y], [mx, my]));
     }
-    a = x + 1;
-    b = y + 1;
+    x = mx + 1;
+    y = my + 1;
   }
   return edits;
 }
 
-/** Apply non-overlapping edits expressed against the same base text. */
+/**
+ * Minimal-ish edits turning `before` into `after`: ascending, strictly
+ * increasing by start, non-overlapping, and never splitting a surrogate
+ * pair, so they apply safely in any order. Inputs that differ by more than
+ * a bounded number of code points collapse into one replacement.
+ */
+export function diffText(before: string, after: string): IEdit[] {
+  const a = toPoints(before);
+  const b = toPoints(after);
+  const prefix = commonPrefix(a.chars, b.chars);
+  const suffix = commonSuffix(a.chars, b.chars, prefix);
+  const midA = a.chars.slice(prefix, a.chars.length - suffix);
+  const midB = b.chars.slice(prefix, b.chars.length - suffix);
+  if (midA.length === 0 && midB.length === 0) {
+    return [];
+  }
+  const matches = matchSequences(midA, midB, MAX_DIFF_DISTANCE);
+  if (matches === null) {
+    const to: readonly [number, number] = [
+      a.chars.length - suffix,
+      b.chars.length - suffix
+    ];
+    return [replaceMiddle(a, b, [prefix, prefix], to)];
+  }
+  return editsFromMatches(a, b, matches, prefix, suffix);
+}
+
+/**
+ * Apply non-overlapping edits expressed against the same base text.
+ * Insertions at one offset end up in reverse order of the list, the same
+ * as applying them one by one from the end of the text.
+ */
 export function applyEdits(text: string, edits: readonly IEdit[]): string {
-  return [...edits]
-    .sort((x, y) => y.start - x.start)
-    .reduce(
-      (acc, e) => acc.slice(0, e.start) + e.text + acc.slice(e.end),
-      text
-    );
+  const ordered = edits
+    .map((edit, order) => ({ edit, order }))
+    .sort((a, b) => a.edit.start - b.edit.start || b.order - a.order);
+  const parts: string[] = [];
+  let at = 0;
+  for (const { edit } of ordered) {
+    parts.push(text.slice(at, edit.start), edit.text);
+    at = edit.end;
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
 }

@@ -1,102 +1,14 @@
-import type {
-  FootnoteDefinition,
-  FootnoteReference,
-  Nodes,
-  Root,
-  Text
-} from 'mdast';
-import { ICharSpan, mapValue } from './charmap';
-import { MASK_OFF, MASK_ON } from './mask';
+import type { Nodes, Root } from 'mdast';
+import { fillRange, MASK_OFF, MASK_ON } from './mask';
 import { findMathRanges } from './math';
-import type {
-  IAnalysis,
-  IContainer,
-  IHighlight,
-  INoteDefinition,
-  IVisibleToken
-} from './model';
-import { parseDefinitionBody } from './notes';
+import type { IAnalysis, IContainer, IHighlight, IVisibleToken } from './model';
+import { analyzeNotes, hiddenMask } from './noteindex';
 import { IRange } from './range';
 import { IHighlightDraft, IScanContext, scanPhrasing } from './scan';
-import {
-  childrenOf,
-  isAtom,
-  isContainer,
-  nodeRange,
-  parseMarkdown,
-  walk
-} from './tree';
-import { visibleText, visibleTokens } from './visible';
-
-const CODE_TYPES = new Set(['code', 'inlineCode', 'html']);
-
-interface ITreeIndex {
-  readonly spans: Map<Text, readonly ICharSpan[]>;
-  readonly code: IRange[];
-  readonly atoms: IRange[];
-  readonly refs: FootnoteReference[];
-  readonly definitions: FootnoteDefinition[];
-  readonly containers: Array<{ node: Nodes; definition: string | null }>;
-}
-
-function collectContainers(root: Nodes): ITreeIndex['containers'] {
-  const out: ITreeIndex['containers'] = [];
-  const stack: Array<{ node: Nodes; definition: string | null }> = [
-    { node: root, definition: null }
-  ];
-  for (let item = stack.pop(); item; item = stack.pop()) {
-    const { node, definition } = item;
-    if (isContainer(node)) {
-      out.push({ node, definition });
-      continue;
-    }
-    const inner =
-      node.type === 'footnoteDefinition' ? node.identifier : definition;
-    const children = childrenOf(node);
-    for (let i = children.length - 1; i >= 0; i -= 1) {
-      stack.push({ node: children[i], definition: inner });
-    }
-  }
-  return out;
-}
-
-function indexNode(source: string, node: Nodes, index: ITreeIndex): void {
-  const span = nodeRange(node);
-  if (node.type === 'text') {
-    index.spans.set(node, mapValue(source, span, node.value) ?? []);
-  } else if (node.type === 'footnoteReference') {
-    index.refs.push(node);
-  } else if (node.type === 'footnoteDefinition') {
-    index.definitions.push(node);
-  }
-  if (CODE_TYPES.has(node.type)) {
-    index.code.push(span);
-  }
-  if (isAtom(node)) {
-    index.atoms.push(span);
-  }
-}
-
-function indexTree(source: string, tree: Root): ITreeIndex {
-  const index: ITreeIndex = {
-    spans: new Map(),
-    code: [],
-    atoms: [],
-    refs: [],
-    definitions: [],
-    containers: collectContainers(tree)
-  };
-  walk(tree, node => indexNode(source, node, index));
-  return index;
-}
-
-function fillRange(
-  mask: Uint8Array | Int32Array,
-  span: IRange,
-  value: number
-): void {
-  mask.fill(value, span.start, Math.min(span.end, mask.length));
-}
+import { indexTree, ITreeIndex } from './treeindex';
+import { nodeRange, parseMarkdown } from './tree';
+import { visibleTokens } from './visible';
+import { visibleText } from './visibletext';
 
 function literalMask(
   source: string,
@@ -142,59 +54,6 @@ function findDrafts(ctx: IScanContext, index: ITreeIndex) {
       scanPhrasing(ctx, node).map(draft => ({ draft, node }))
     )
     .sort((a, b) => a.draft.open.start - b.draft.open.start);
-}
-
-function hiddenMask(
-  length: number,
-  drafts: readonly IHighlightDraft[],
-  definitions: readonly FootnoteDefinition[]
-): Uint8Array {
-  const mask = new Uint8Array(length);
-  const attached = new Set(drafts.map(d => d.note?.identifier));
-  drafts.forEach(draft => {
-    [draft.open, draft.close, draft.note?.ref]
-      .filter((span): span is IRange => span !== undefined)
-      .forEach(span => fillRange(mask, span, MASK_ON));
-  });
-  definitions
-    .filter(def => attached.has(def.identifier))
-    .forEach(def => fillRange(mask, nodeRange(def), MASK_ON));
-  return mask;
-}
-
-function noteDefinitions(
-  source: string,
-  nodes: readonly FootnoteDefinition[]
-): Map<string, INoteDefinition> {
-  const out = new Map<string, INoteDefinition>();
-  for (const node of nodes) {
-    const span = nodeRange(node);
-    if (!out.has(node.identifier)) {
-      out.set(node.identifier, {
-        label: node.label ?? node.identifier,
-        identifier: node.identifier,
-        range: span,
-        markdown: parseDefinitionBody(source.slice(span.start, span.end))
-      });
-    }
-  }
-  return out;
-}
-
-function countReferences(
-  refs: readonly FootnoteReference[],
-  drafts: readonly IHighlightDraft[]
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  const bump = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
-  refs.forEach(ref => bump(ref.identifier));
-  const nodeStarts = new Set(refs.map(ref => nodeRange(ref).start));
-  for (const { note } of drafts) {
-    if (note && !nodeStarts.has(note.ref.start)) {
-      bump(note.identifier);
-    }
-  }
-  return counts;
 }
 
 interface IFound {
@@ -262,15 +121,9 @@ function toContainers(index: ITreeIndex): IContainer[] {
   }));
 }
 
-function analyzeNotes(source: string, located: ILocated) {
-  const { index } = located;
-  const definitions = noteDefinitions(source, index.definitions);
+function notesOf(source: string, located: ILocated) {
   const drafts = located.found.map(f => f.draft);
-  const referenceCounts = countReferences(index.refs, drafts);
-  const orphans = [...definitions.values()].filter(
-    d => !referenceCounts.get(d.identifier)
-  );
-  return { definitions, orphans, referenceCounts };
+  return analyzeNotes(source, located.index, drafts);
 }
 
 /**
@@ -281,12 +134,11 @@ export function analyze(source: string): IAnalysis {
   const located = locate(source);
   const { tree, index, math, hidden } = located;
   const visible = visibleOf(source, located);
-  const notes = analyzeNotes(source, located);
   return {
     source,
     tree,
     highlights: toHighlights(located, visible),
-    ...notes,
+    ...notesOf(source, located),
     containers: toContainers(index),
     visible,
     atoms: [...index.atoms, ...math],

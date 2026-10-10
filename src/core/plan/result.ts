@@ -11,6 +11,7 @@ export type FailureReason =
   | 'in-math'
   | 'in-html'
   | 'unsafe-markup'
+  | 'too-large'
   | 'conflicting-notes'
   | 'no-highlight'
   | 'no-note'
@@ -27,6 +28,7 @@ export interface IChange {
   readonly kind: ChangeKind;
   /** Visible text of the highlight concerned. */
   readonly text: string;
+  /** Color written in the markup, null for the unprefixed default color. */
   readonly color: string | null;
   readonly note: string | null;
 }

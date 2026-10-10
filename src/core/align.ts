@@ -1,12 +1,12 @@
-import { matchSequences } from './diff';
+import { matchSequences } from './myers';
 import type { IVisibleToken } from './model';
 import type { IRange } from './range';
+import { WHITESPACE } from './syntax';
 
 /** A rendered character, or null for an opaque element such as typeset math. */
 export type RenderedChar = string | null;
 
 const OPAQUE_KEY = '\u0000';
-const WHITESPACE = /\s/;
 
 interface IKeyed {
   readonly keys: string[];
@@ -47,6 +47,8 @@ function visibleKey(token: IVisibleToken): string | null {
  * Align rendered characters with the analysis' visible tokens using a
  * shortest edit script over non blank characters. Repeated phrases are
  * handled naturally because the alignment is positional, not a search.
+ * Text of raw HTML takes part too, so it cannot shift other matches, but
+ * `mapRenderedRange` refuses to map it.
  * Returns, per rendered index, the matching visible token index or -1.
  */
 export function alignRendered(
@@ -70,13 +72,17 @@ export type MappingFailure = 'blank' | 'unmatched';
 function firstMatched(
   rendered: readonly RenderedChar[],
   map: Int32Array,
+  visible: readonly IVisibleToken[],
   indices: Iterable<number>
 ): number | MappingFailure {
   for (const index of indices) {
     if (rendered[index] !== null && WHITESPACE.test(rendered[index] ?? '')) {
       continue;
     }
-    return map[index] >= 0 ? map[index] : 'unmatched';
+    const matched = map[index];
+    return matched >= 0 && visible[matched].kind !== 'foreign'
+      ? matched
+      : 'unmatched';
   }
   return 'blank';
 }
@@ -105,8 +111,8 @@ export function mapRenderedRange(
   first: number,
   last: number
 ): IRange | MappingFailure {
-  const start = firstMatched(rendered, map, ascending(first, last));
-  const end = firstMatched(rendered, map, descending(first, last));
+  const start = firstMatched(rendered, map, visible, ascending(first, last));
+  const end = firstMatched(rendered, map, visible, descending(first, last));
   if (typeof start === 'string') {
     return start;
   }

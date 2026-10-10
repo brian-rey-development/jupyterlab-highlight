@@ -1,8 +1,13 @@
-import { analyze } from '../analyze';
 import { applyEdits, IEdit } from '../diff';
-import type { IAnalysis, IHighlight } from '../model';
 import { delimiterRunSignature } from '../flanking';
+import type { IAnalysis, IHighlight } from '../model';
+import { tryAnalyze } from '../safe';
 import { structureSignature } from '../signature';
+import { editMapper, IEditMapper } from './mapping';
+import { mathUnchanged } from './mathguard';
+import type { FailureReason } from './result';
+
+export { mapEnd, mapStart } from './mapping';
 
 export interface IExpectedHighlight {
   readonly start: number;
@@ -12,42 +17,25 @@ export interface IExpectedHighlight {
 }
 
 export interface IVerifiedEdit {
+  readonly ok: true;
   readonly analysis: IAnalysis;
   readonly source: string;
 }
 
-function shiftBy(
-  edits: readonly IEdit[],
-  include: (edit: IEdit) => boolean
-): number {
-  return edits
-    .filter(include)
-    .reduce((sum, e) => sum + e.text.length - (e.end - e.start), 0);
+export interface IVerifyFailure {
+  readonly ok: false;
+  readonly reason: Extract<FailureReason, 'unsafe-markup' | 'too-large'>;
 }
 
-/** Map an offset through edits; insertions at the offset push starts right. */
-export function mapStart(edits: readonly IEdit[], offset: number): number {
-  return offset + shiftBy(edits, e => e.end <= offset);
-}
+export type Verification = IVerifiedEdit | IVerifyFailure;
 
-/** Map an offset through edits; insertions at the offset leave ends alone. */
-export function mapEnd(edits: readonly IEdit[], offset: number): number {
-  return (
-    offset +
-    shiftBy(
-      edits,
-      e => e.end < offset || (e.end === offset && e.start < offset)
-    )
-  );
-}
+const UNSAFE: IVerifyFailure = { ok: false, reason: 'unsafe-markup' };
+const TOO_LARGE: IVerifyFailure = { ok: false, reason: 'too-large' };
 
-function expectationOf(
-  edits: readonly IEdit[],
-  h: IHighlight
-): IExpectedHighlight {
+function expectationOf(mapper: IEditMapper, h: IHighlight): IExpectedHighlight {
   return {
-    start: mapStart(edits, h.open.start),
-    end: mapEnd(edits, h.close.end),
+    start: mapper.start(h.open.start),
+    end: mapper.end(h.close.end),
     color: h.color,
     note: h.note?.identifier ?? null
   };
@@ -66,11 +54,30 @@ function key(e: IExpectedHighlight): string {
   return `${e.start}:${e.end}:${e.color}:${e.note}`;
 }
 
+interface ISignature {
+  readonly structure: string;
+  readonly runs: string;
+}
+
+const signatures = new WeakMap<IAnalysis, ISignature>();
+
+function signatureOf(analysis: IAnalysis): ISignature {
+  const cached = signatures.get(analysis);
+  if (cached) {
+    return cached;
+  }
+  const fresh = {
+    structure: structureSignature(analysis),
+    runs: delimiterRunSignature(analysis)
+  };
+  signatures.set(analysis, fresh);
+  return fresh;
+}
+
 function sameStructure(before: IAnalysis, after: IAnalysis): boolean {
-  return (
-    structureSignature(after) === structureSignature(before) &&
-    delimiterRunSignature(after) === delimiterRunSignature(before)
-  );
+  const a = signatureOf(before);
+  const b = signatureOf(after);
+  return a.structure === b.structure && a.runs === b.runs;
 }
 
 function expectedHighlights(
@@ -79,9 +86,10 @@ function expectedHighlights(
   touched: ReadonlySet<number>,
   added: readonly IExpectedHighlight[]
 ): IExpectedHighlight[] {
+  const mapper = editMapper(edits);
   const kept = before.highlights
     .filter(h => !touched.has(h.index))
-    .map(h => expectationOf(edits, h));
+    .map(h => expectationOf(mapper, h));
   return [...kept, ...added].sort((a, b) => a.start - b.start);
 }
 
@@ -98,9 +106,10 @@ function exactly(
 
 /**
  * Apply `edits` and accept the result only if the markdown structure is
- * unchanged once highlight syntax is ignored, and the highlights are
- * exactly the untouched ones plus `added`. Anything else, such as a marker
- * that would change how emphasis parses, makes the edit unsafe.
+ * unchanged once highlight syntax is ignored, the math is unchanged, and
+ * the highlights are exactly the untouched ones plus `added`. Anything
+ * else, such as a marker that would change how emphasis parses, makes the
+ * edit unsafe. Results too large or too nested to analyze are refused.
  */
 export function verifyEdit(
   before: IAnalysis,
@@ -108,12 +117,16 @@ export function verifyEdit(
   touched: ReadonlySet<number>,
   added: readonly IExpectedHighlight[],
   keepStructure = true
-): IVerifiedEdit | null {
+): Verification {
   const source = applyEdits(before.source, edits);
-  const after = analyze(source);
-  if (keepStructure && !sameStructure(before, after)) {
-    return null;
+  const after = tryAnalyze(source);
+  if (after === null) {
+    return TOO_LARGE;
   }
   const expected = expectedHighlights(before, edits, touched, added);
-  return exactly(after, expected) ? { analysis: after, source } : null;
+  const safe =
+    (!keepStructure || sameStructure(before, after)) &&
+    mathUnchanged(before, after, edits) &&
+    exactly(after, expected);
+  return safe ? { ok: true, analysis: after, source } : UNSAFE;
 }

@@ -1,5 +1,5 @@
 import { analyze } from '../analyze';
-import { MAX_ANALYZE_LENGTH, tryAnalyze } from '../safe';
+import { MAX_ANALYZE_LENGTH, MAX_CONTAINER_DEPTH, tryAnalyze } from '../safe';
 
 const HOSTILE_UNITS = ['[a](', '[^a] ', '\\==a\\== ', '*a** ', '_a__ '];
 const HOSTILE_TIME_LIMIT_MS = 3000;
@@ -22,13 +22,52 @@ describe('tryAnalyze', () => {
     expect(tryAnalyze('a'.repeat(MAX_ANALYZE_LENGTH))).not.toBeNull();
   });
 
-  it('survives deeply nested block quotes', () => {
-    expect(analyze(NESTED_QUOTES).highlights).toHaveLength(1);
-    expect(tryAnalyze(NESTED_QUOTES)?.highlights).toHaveLength(1);
+  it('survives block quotes nested within the depth cap', () => {
+    const quotes = '>'.repeat(MAX_CONTAINER_DEPTH) + ' ==a==';
+    expect(tryAnalyze(quotes)?.highlights).toHaveLength(1);
   });
 
-  it('turns a stack overflow into null', () => {
+  it('refuses containers nested beyond the depth cap without parsing', () => {
+    expect(analyze(NESTED_QUOTES).highlights).toHaveLength(1);
+    expect(tryAnalyze(NESTED_QUOTES)).toBeNull();
     expect(tryAnalyze(NESTED_LISTS)).toBeNull();
+  });
+
+  it.each([
+    ['dashes', '- '.repeat(4000) + 'x'],
+    ['ordered', '1) '.repeat(9000) + 'x'],
+    ['quoted dashes', '> - '.repeat(5000) + 'x']
+  ])('answers quickly for %s nested on one line', (_, source) => {
+    const start = performance.now();
+    expect(tryAnalyze(source)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  it('counts nesting per line, not per document', () => {
+    const source = Array.from({ length: 300 }, () => '> - a').join('\n');
+    expect(tryAnalyze(source)).not.toBeNull();
+  });
+
+  it('accepts thousands of footnote definitions', () => {
+    const source = '[^a]: x\n'.repeat(6000);
+    expect(source.length).toBeGreaterThan(40_000);
+    const start = performance.now();
+    expect(tryAnalyze(source)).not.toBeNull();
+    expect(performance.now() - start).toBeLessThan(HOSTILE_TIME_LIMIT_MS);
+  });
+
+  it('does not count delimiters inside fenced code', () => {
+    const code = '```\n' + '*a** '.repeat(PARAGRAPH_DELIMITER_CAP) + '\n```\n';
+    expect(tryAnalyze(`${code}\n==a==`)?.highlights).toHaveLength(1);
+    const lie = '```a`\n' + '*'.repeat(PARAGRAPH_DELIMITER_CAP + 1);
+    expect(tryAnalyze(lie)).toBeNull();
+  });
+
+  it('keeps bracket heavy paragraphs bounded', () => {
+    const start = performance.now();
+    expect(tryAnalyze('[a] '.repeat(12_500))).toBeNull();
+    expect(tryAnalyze('[a] '.repeat(3_700))).not.toBeNull();
+    expect(performance.now() - start).toBeLessThan(HOSTILE_TIME_LIMIT_MS);
   });
 
   it('analyzes dense paragraphs in near linear time', () => {

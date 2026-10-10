@@ -29,7 +29,9 @@ const CASES = [
   '```\n$a$\n```\nthen $b$',
   '~~~\n$a$\n~~~\n$c$',
   'Placeholders @@1@@ are math',
-  'Windows\r\nline $a$\r\n\r\n$b$'
+  'Windows\r\nline $a$\r\n\r\n$b$',
+  'Longer opener ```a``$b$',
+  'Escaped opener \\``a`$b$`'
 ];
 
 describe('math ranges mirror JupyterLab', () => {
@@ -54,14 +56,51 @@ describe('math ranges mirror JupyterLab', () => {
       '\\end{x}',
       '\\\\(',
       '\\\\)',
-      '='
+      '=',
+      '``',
+      '```',
+      '\\',
+      '\r\n',
+      '~'
     );
     fc.assert(
       fc.property(fc.array(piece, { maxLength: 30 }), parts => {
         const text = parts.join('');
         expect(ours(text)).toEqual(jupyterLabMath(text));
       }),
-      { numRuns: 2000 }
+      { numRuns: 20000 }
     );
+  });
+
+  it('agrees on backtick heavy generated text', () => {
+    const piece = fc.constantFrom(
+      '`',
+      '``',
+      '```',
+      '$',
+      'a',
+      '\\',
+      '\n',
+      ' ',
+      '$$'
+    );
+    fc.assert(
+      fc.property(fc.array(piece, { maxLength: 40 }), parts => {
+        const text = parts.join('');
+        expect(ours(text)).toEqual(jupyterLabMath(text));
+      }),
+      { numRuns: 30000 }
+    );
+  });
+
+  it('masks hostile backtick runs in linear time', () => {
+    const climbing = Array.from({ length: 200 }, (_, i) => '`'.repeat(i + 1))
+      .join('a ')
+      .slice(0, 20_000);
+    const start = performance.now();
+    findMathRanges(climbing);
+    findMathRanges('`a '.repeat(7000));
+    findMathRanges('\\' + '`'.repeat(20_000));
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
