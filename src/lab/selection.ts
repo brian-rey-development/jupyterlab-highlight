@@ -50,7 +50,9 @@ export function textSegment(source: IMarkdownSource): ISegment {
 type SegmentResult = ISegment | CaptureFailure | null;
 
 function touchedBy(analysis: IAnalysis, range: IRange): number[] {
-  return analysis.highlights.filter(h => overlaps(wholeRange(h), range)).map(h => h.index);
+  return analysis.highlights
+    .filter(h => overlaps(wholeRange(h), range))
+    .map(h => h.index);
 }
 
 function hostSnapshot(
@@ -64,7 +66,30 @@ function hostSnapshot(
   }
   const text = source.text();
   const offset = renderedOffset(text, state.source);
-  return offset === null ? 'stale' : { source, text, offset, analysis: state.analysis() };
+  return offset === null
+    ? 'stale'
+    : { source, text, offset, analysis: state.analysis() };
+}
+
+function mapSelection(
+  host: HTMLElement,
+  range: Range,
+  analysis: IAnalysis
+): IRange | 'unmapped' | null {
+  const tokens = renderedTokens(host);
+  const selected = selectedTokenRange(tokens, range);
+  if (!selected) {
+    return null;
+  }
+  const chars = tokenChars(tokens);
+  const visible = analysis.visible;
+  const map = alignRendered(chars, visible);
+  const mapped =
+    map && mapRenderedRange(chars, map, visible, selected.first, selected.last);
+  if (!mapped || mapped === 'unmatched') {
+    return 'unmapped';
+  }
+  return mapped === 'blank' ? null : mapped;
 }
 
 function selectedSegment(
@@ -77,30 +102,39 @@ function selectedSegment(
     return null;
   }
   const snapshot = hostSnapshot(source, host, hosts);
-  const tokens = renderedTokens(host);
-  const selected = selectedTokenRange(tokens, range);
-  if (typeof snapshot === 'string' || !selected) {
-    return typeof snapshot === 'string' ? snapshot : null;
+  if (typeof snapshot === 'string') {
+    return snapshot;
   }
-  const chars = tokenChars(tokens);
-  const visible = snapshot.analysis.visible;
-  const map = alignRendered(chars, visible);
-  const mapped = map && mapRenderedRange(chars, map, visible, selected.first, selected.last);
-  if (!mapped || mapped === 'unmatched') {
-    return 'unmapped';
+  const mapped = mapSelection(host, range, snapshot.analysis);
+  if (typeof mapped === 'string' || mapped === null) {
+    return mapped;
   }
-  return mapped === 'blank' ? null : { ...snapshot, range: mapped, touched: touchedBy(snapshot.analysis, mapped) };
+  const touched = touchedBy(snapshot.analysis, mapped);
+  return { ...snapshot, range: mapped, touched };
 }
 
-function fromRange(adapter: IDocumentAdapter, range: Range, hosts: RenderedHosts): ICapture {
-  const results = adapter.sources().map(source => selectedSegment(source, range, hosts));
-  const failure = results.find((r): r is CaptureFailure => typeof r === 'string') ?? null;
-  const segments = results.filter((r): r is ISegment => typeof r === 'object' && r !== null);
+function fromRange(
+  adapter: IDocumentAdapter,
+  range: Range,
+  hosts: RenderedHosts
+): ICapture {
+  const results = adapter
+    .sources()
+    .map(source => selectedSegment(source, range, hosts));
+  const failure =
+    results.find((r): r is CaptureFailure => typeof r === 'string') ?? null;
+  const segments = results.filter(
+    (r): r is ISegment => typeof r === 'object' && r !== null
+  );
   const text = range.toString();
   return { adapter, segments: failure ? [] : segments, text, failure };
 }
 
-function fromMark(adapter: IDocumentAdapter, mark: HTMLElement, hosts: RenderedHosts): ICapture | null {
+function fromMark(
+  adapter: IDocumentAdapter,
+  mark: HTMLElement,
+  hosts: RenderedHosts
+): ICapture | null {
   const host = mark.closest<HTMLElement>(`.${Classes.rendered}`);
   const source = host ? adapter.sourceOfNode(host) : null;
   const index = host ? (hosts.get(host)?.marks.indexOf(mark) ?? -1) : -1;
@@ -112,7 +146,12 @@ function fromMark(adapter: IDocumentAdapter, mark: HTMLElement, hosts: RenderedH
     return { adapter, segments: [], text: '', failure: snapshot };
   }
   const segment = { ...snapshot, range: null, touched: [index] };
-  return { adapter, segments: [segment], text: mark.textContent ?? '', failure: null };
+  return {
+    adapter,
+    segments: [segment],
+    text: mark.textContent ?? '',
+    failure: null
+  };
 }
 
 /**
@@ -126,10 +165,15 @@ export function capture(
   selection: Selection | null,
   target: Element | null
 ): ICapture | null {
-  const range = selection && !selection.isCollapsed && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+  const range =
+    selection && !selection.isCollapsed && selection.rangeCount > 0
+      ? selection.getRangeAt(0)
+      : null;
   if (range && adapter.widget.node.contains(range.commonAncestorContainer)) {
     return fromRange(adapter, range, hosts);
   }
   const mark = target?.closest<HTMLElement>(`mark.${Classes.mark}`) ?? null;
-  return mark && adapter.widget.node.contains(mark) ? fromMark(adapter, mark, hosts) : null;
+  return mark && adapter.widget.node.contains(mark)
+    ? fromMark(adapter, mark, hosts)
+    : null;
 }

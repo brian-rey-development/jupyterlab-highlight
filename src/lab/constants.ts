@@ -16,14 +16,31 @@ export const CommandIds = {
 export const Classes = {
   mark: 'jp-hl',
   interactive: 'jp-hl-interactive',
-  unknownColor: 'jp-hl-unknown',
   flash: 'jp-hl-flash',
   swatch: 'jp-hl-swatch',
   swatchPrefix: 'jp-hl-swatch-',
   popover: 'jp-hl-Popover',
-  tooltip: 'jp-hl-Tooltip',
+  tooltipRoot: 'jp-hl-Tooltip',
   panel: 'jp-hl-Panel',
-  rendered: 'jp-RenderedMarkdown'
+  rendered: 'jp-RenderedMarkdown',
+  popoverField: 'jp-hl-Popover-field',
+  popoverSwatches: 'jp-hl-Popover-swatches',
+  popoverActions: 'jp-hl-Popover-actions',
+  popoverPrimary: 'jp-hl-Popover-primary',
+  popoverDanger: 'jp-hl-Popover-danger',
+  tooltipBody: 'jp-hl-Tooltip-body',
+  panelHeader: 'jp-hl-Panel-header',
+  panelFilters: 'jp-hl-Panel-filters',
+  panelChip: 'jp-hl-Panel-chip',
+  panelList: 'jp-hl-Panel-list',
+  panelItem: 'jp-hl-Panel-item',
+  panelText: 'jp-hl-Panel-text',
+  panelMeta: 'jp-hl-Panel-meta',
+  panelNote: 'jp-hl-Panel-note',
+  panelEditor: 'jp-hl-Panel-editor',
+  panelButtons: 'jp-hl-Panel-buttons',
+  panelEmpty: 'jp-hl-Panel-empty',
+  panelSection: 'jp-hl-Panel-section'
 } as const;
 
 export const PANEL_ID = 'jp-hl-panel';

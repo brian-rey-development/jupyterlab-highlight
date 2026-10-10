@@ -21,7 +21,10 @@ export interface IRenderedState {
 
 export type Decorator = (host: HTMLElement, state: IRenderedState) => void;
 
-function lazyAnalysis(source: string, known: IAnalysis | null): () => IAnalysis {
+function lazyAnalysis(
+  source: string,
+  known: IAnalysis | null
+): () => IAnalysis {
   let cached = known;
   return () => {
     cached = cached ?? analyze(source);
@@ -30,7 +33,9 @@ function lazyAnalysis(source: string, known: IAnalysis | null): () => IAnalysis 
 }
 
 function ownMarks(host: HTMLElement): HTMLElement[] {
-  const all = Array.from(host.querySelectorAll<HTMLElement>(`mark.${Classes.mark}`));
+  const all = Array.from(
+    host.querySelectorAll<HTMLElement>(`mark.${Classes.mark}`)
+  );
   return all.filter(mark => mark.closest(`.${Classes.rendered}`) === host);
 }
 
@@ -50,7 +55,11 @@ export class RenderedHosts {
   }
 
   record(host: HTMLElement, source: string, analysis: IAnalysis | null): void {
-    const state = { source, marks: ownMarks(host), analysis: lazyAnalysis(source, analysis) };
+    const state = {
+      source,
+      marks: ownMarks(host),
+      analysis: lazyAnalysis(source, analysis)
+    };
     this._states.set(host, state);
     if (state.marks.length > 0) {
       this._decorate(host, state);

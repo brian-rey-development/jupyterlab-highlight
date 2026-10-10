@@ -4,7 +4,10 @@ import { Classes, STYLE_ELEMENT_ID } from './constants';
 
 function swatchRules(palette: readonly IPaletteEntry[]): string {
   return palette
-    .map(e => `.${Classes.swatchPrefix}${e.name} { --jp-hl-swatch: ${e.color}; --jp-hl-swatch-dark: ${e.darkColor}; }`)
+    .map(
+      e =>
+        `.${Classes.swatchPrefix}${e.name} { --jp-hl-swatch: ${e.color}; --jp-hl-swatch-dark: ${e.darkColor}; }`
+    )
     .join('\n');
 }
 
@@ -28,7 +31,10 @@ export class PaletteStyles implements IDisposable {
   }
 
   update(palette: readonly IPaletteEntry[], defaultColor: string): void {
-    const css = [paletteStylesheet(palette, defaultColor), swatchRules(palette)];
+    const css = [
+      paletteStylesheet(palette, defaultColor),
+      swatchRules(palette)
+    ];
     this._element.textContent = css.join('\n');
   }
 

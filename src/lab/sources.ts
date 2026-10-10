@@ -127,7 +127,9 @@ export class MarkdownFileAdapter extends AdapterBase {
   }
 
   sourceOfNode(node: Node): IMarkdownSource | null {
-    return this.widget.content.node.contains(node) ? (this.sources()[0] ?? null) : null;
+    return this.widget.content.node.contains(node)
+      ? (this.sources()[0] ?? null)
+      : null;
   }
 
   transact(fn: () => void): void {
@@ -144,7 +146,10 @@ export class MarkdownFileAdapter extends AdapterBase {
 
   dispose(): void {
     if (!this.isDisposed) {
-      this.widget.context.model.contentChanged.disconnect(this.emitChanged, this);
+      this.widget.context.model.contentChanged.disconnect(
+        this.emitChanged,
+        this
+      );
     }
     super.dispose();
   }
@@ -160,7 +165,9 @@ function cellSource(cell: MarkdownCell, index: number): IMarkdownSource | null {
     isCell: true,
     text: () => model.getSource(),
     host: () =>
-      cell.rendered ? cell.node.querySelector<HTMLElement>(MARKDOWN_OUTPUT_SELECTOR) : null,
+      cell.rendered
+        ? cell.node.querySelector<HTMLElement>(MARKDOWN_OUTPUT_SELECTOR)
+        : null,
     apply: edits => model.transact(() => applyDescending(model, edits)),
     refresh: () => cell.update()
   };
@@ -180,13 +187,16 @@ export class NotebookAdapter extends AdapterBase {
 
   sources(): IMarkdownSource[] {
     return this.widget.content.widgets.flatMap((cell, index) => {
-      const source = cell instanceof MarkdownCell ? cellSource(cell, index) : null;
+      const source =
+        cell instanceof MarkdownCell ? cellSource(cell, index) : null;
       return source ? [source] : [];
     });
   }
 
   sourceOfNode(node: Node): IMarkdownSource | null {
-    const index = this.widget.content.widgets.findIndex(cell => cell.node.contains(node));
+    const index = this.widget.content.widgets.findIndex(cell =>
+      cell.node.contains(node)
+    );
     return this.sources().find(source => source.index === index) ?? null;
   }
 
@@ -211,7 +221,10 @@ export class NotebookAdapter extends AdapterBase {
 
   dispose(): void {
     if (!this.isDisposed) {
-      this.widget.content.modelContentChanged.disconnect(this.emitChanged, this);
+      this.widget.content.modelContentChanged.disconnect(
+        this.emitChanged,
+        this
+      );
     }
     super.dispose();
   }

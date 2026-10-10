@@ -47,10 +47,17 @@ interface IPlanned {
 }
 
 function shifted(edits: readonly IEdit[], offset: number): IEdit[] {
-  return edits.map(e => ({ start: e.start + offset, end: e.end + offset, text: e.text }));
+  return edits.map(e => ({
+    start: e.start + offset,
+    end: e.end + offset,
+    text: e.text
+  }));
 }
 
-async function blockHtml(parser: IRenderMime.IMarkdownParser, markdown: string): Promise<string> {
+async function blockHtml(
+  parser: IRenderMime.IMarkdownParser,
+  markdown: string
+): Promise<string> {
   const { text } = removeMath(renderSource(analyze(markdown)));
   const html = await parser.render(text);
   return html.replace(MARK_TAGS, '').replace(ID_ATTRIBUTES, '');
@@ -72,7 +79,10 @@ async function rendersSame(
     return pairs !== null;
   }
   for (const [a, b] of pairs) {
-    const [x, y] = await Promise.all([blockHtml(parser, a), blockHtml(parser, b)]);
+    const [x, y] = await Promise.all([
+      blockHtml(parser, a),
+      blockHtml(parser, b)
+    ]);
     if (x !== y) {
       return false;
     }
@@ -102,11 +112,17 @@ export class HighlightActions {
       return result.reason;
     }
     const parser = this._deps.rendermime.markdownParser;
-    const same = await rendersSame(parser, step.segment.analysis, analyze(result.source));
+    const same = await rendersSame(
+      parser,
+      step.segment.analysis,
+      analyze(result.source)
+    );
     return same ? { segment: step.segment, result } : 'parser-mismatch';
   }
 
-  private async _planAll(steps: readonly IStep[]): Promise<IPlanned[] | Problem> {
+  private async _planAll(
+    steps: readonly IStep[]
+  ): Promise<IPlanned[] | Problem> {
     const planned: IPlanned[] = [];
     for (const step of steps) {
       const outcome = await this._plan(step);
@@ -118,7 +134,10 @@ export class HighlightActions {
     return planned;
   }
 
-  private _commit(adapter: IDocumentAdapter, planned: readonly IPlanned[]): void {
+  private _commit(
+    adapter: IDocumentAdapter,
+    planned: readonly IPlanned[]
+  ): void {
     adapter.transact(() =>
       planned.forEach(({ segment, result }) =>
         segment.source.apply(shifted(result.edits, segment.offset))
@@ -131,9 +150,14 @@ export class HighlightActions {
   }
 
   /** Plan every step, check them all, then apply all of them or none. */
-  async run(adapter: IDocumentAdapter, steps: readonly IStep[]): Promise<boolean> {
+  async run(
+    adapter: IDocumentAdapter,
+    steps: readonly IStep[]
+  ): Promise<boolean> {
     const planned = await this._planAll(steps);
-    const stale = typeof planned !== 'string' && planned.some(p => p.segment.source.text() !== p.segment.text);
+    const stale =
+      typeof planned !== 'string' &&
+      planned.some(p => p.segment.source.text() !== p.segment.text);
     if (typeof planned === 'string' || stale) {
       this.notify(typeof planned === 'string' ? planned : 'stale');
       return false;
@@ -157,7 +181,9 @@ export class HighlightActions {
   }
 
   async remove(capture: ICapture): Promise<boolean> {
-    const touched = capture.segments.flatMap(s => s.touched.map(i => s.analysis.highlights[i]));
+    const touched = capture.segments.flatMap(s =>
+      s.touched.map(i => s.analysis.highlights[i])
+    );
     if (touched.length === 0) {
       return this._fail(capture.failure ?? 'no-highlight');
     }
@@ -167,21 +193,44 @@ export class HighlightActions {
     const steps = capture.segments.map(segment => ({
       segment,
       plan: (a: IAnalysis) =>
-        segment.range ? planRemove(a, segment.range) : planRemoveAt(a, segment.touched[0])
+        segment.range
+          ? planRemove(a, segment.range)
+          : planRemoveAt(a, segment.touched[0])
     }));
     return this.run(capture.adapter, steps);
   }
 
-  recolor(adapter: IDocumentAdapter, segment: ISegment, index: number, color: string): Promise<boolean> {
-    return this.run(adapter, [{ segment, plan: (a, o) => planRecolor(a, index, color, o) }]);
+  recolor(
+    adapter: IDocumentAdapter,
+    segment: ISegment,
+    index: number,
+    color: string
+  ): Promise<boolean> {
+    return this.run(adapter, [
+      { segment, plan: (a, o) => planRecolor(a, index, color, o) }
+    ]);
   }
 
-  setNote(adapter: IDocumentAdapter, segment: ISegment, index: number, note: string): Promise<boolean> {
-    return this.run(adapter, [{ segment, plan: (a, o) => planSetNote(a, index, note, o) }]);
+  setNote(
+    adapter: IDocumentAdapter,
+    segment: ISegment,
+    index: number,
+    note: string
+  ): Promise<boolean> {
+    return this.run(adapter, [
+      { segment, plan: (a, o) => planSetNote(a, index, note, o) }
+    ]);
   }
 
-  async removeAt(adapter: IDocumentAdapter, segment: ISegment, index: number): Promise<boolean> {
-    if (segment.analysis.highlights[index]?.note && !(await this._confirmNoteLoss())) {
+  async removeAt(
+    adapter: IDocumentAdapter,
+    segment: ISegment,
+    index: number
+  ): Promise<boolean> {
+    if (
+      segment.analysis.highlights[index]?.note &&
+      !(await this._confirmNoteLoss())
+    ) {
       return false;
     }
     return this.run(adapter, [{ segment, plan: a => planRemoveAt(a, index) }]);
@@ -194,15 +243,25 @@ export class HighlightActions {
     color: string,
     note: string
   ): Promise<boolean> {
-    const plan = (a: IAnalysis, o: IPlanOptions) => planHighlightWithNote(a, range, color, note, o);
+    const plan = (a: IAnalysis, o: IPlanOptions) =>
+      planHighlightWithNote(a, range, color, note, o);
     return this.run(adapter, [{ segment, plan }]);
   }
 
-  deleteDefinition(adapter: IDocumentAdapter, segment: ISegment, identifier: string): Promise<boolean> {
-    return this.run(adapter, [{ segment, plan: a => planDeleteDefinition(a, identifier) }]);
+  deleteDefinition(
+    adapter: IDocumentAdapter,
+    segment: ISegment,
+    identifier: string
+  ): Promise<boolean> {
+    return this.run(adapter, [
+      { segment, plan: a => planDeleteDefinition(a, identifier) }
+    ]);
   }
 
-  private _runCapture(capture: ICapture, steps: readonly IStep[]): Promise<boolean> {
+  private _runCapture(
+    capture: ICapture,
+    steps: readonly IStep[]
+  ): Promise<boolean> {
     if (steps.length === 0) {
       return this._fail(capture.failure ?? 'no-selection');
     }
@@ -221,8 +280,13 @@ export class HighlightActions {
     const trans = this._deps.trans;
     const result = await showDialog({
       title: trans.__('Remove highlight and note?'),
-      body: trans.__('The note attached to this highlight will be deleted too. You can undo this in the editor.'),
-      buttons: [Dialog.cancelButton(), Dialog.warnButton({ label: trans.__('Remove') })]
+      body: trans.__(
+        'The note attached to this highlight will be deleted too. You can undo this in the editor.'
+      ),
+      buttons: [
+        Dialog.cancelButton(),
+        Dialog.warnButton({ label: trans.__('Remove') })
+      ]
     });
     return result.button.accept;
   }

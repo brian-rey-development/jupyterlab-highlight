@@ -37,16 +37,21 @@ function bool(value: unknown, fallback: boolean): boolean {
 }
 
 function delay(value: unknown): number {
-  const valid = typeof value === 'number' && value >= 0 && value <= MAX_TOOLTIP_DELAY_MS;
+  const valid =
+    typeof value === 'number' && value >= 0 && value <= MAX_TOOLTIP_DELAY_MS;
   return valid ? value : DEFAULT_TOOLTIP_DELAY_MS;
 }
 
 function prefix(value: unknown): string {
-  return typeof value === 'string' && isNoteLabel(`${value}1`) ? value : DEFAULT_NOTE_LABEL_PREFIX;
+  return typeof value === 'string' && isNoteLabel(`${value}1`)
+    ? value
+    : DEFAULT_NOTE_LABEL_PREFIX;
 }
 
 /** Validated settings; anything malformed falls back to the default. */
-export function readSettings(settings: ISettingRegistry.ISettings | null): IHighlightSettings {
+export function readSettings(
+  settings: ISettingRegistry.ISettings | null
+): IHighlightSettings {
   if (!settings) {
     return DEFAULT_SETTINGS;
   }
@@ -57,7 +62,10 @@ export function readSettings(settings: ISettingRegistry.ISettings | null): IHigh
     defaultColor: resolveDefaultColor(palette, raw.defaultColor),
     notePrefix: prefix(raw.notePrefix),
     saveAfterEdit: bool(raw.saveAfterEdit, DEFAULT_SETTINGS.saveAfterEdit),
-    confirmRemoveWithNote: bool(raw.confirmRemoveWithNote, DEFAULT_SETTINGS.confirmRemoveWithNote),
+    confirmRemoveWithNote: bool(
+      raw.confirmRemoveWithNote,
+      DEFAULT_SETTINGS.confirmRemoveWithNote
+    ),
     contextMenu: bool(raw.contextMenu, DEFAULT_SETTINGS.contextMenu),
     tooltipDelay: delay(raw.tooltipDelay)
   };

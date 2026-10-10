@@ -69,7 +69,10 @@ export interface IHighlightRegistry {
   /** Name of the color used for `==text==`. */
   readonly defaultColor: string;
   /** Fires when the palette or the default color changes. */
-  readonly paletteChanged: ISignal<IHighlightRegistry, readonly IHighlightColor[]>;
+  readonly paletteChanged: ISignal<
+    IHighlightRegistry,
+    readonly IHighlightColor[]
+  >;
   /** Fires after a highlight or note is added, changed or removed. */
   readonly changed: ISignal<IHighlightRegistry, IHighlightChange>;
   /** Add a color. Ignored with a console warning when the name is taken. */
