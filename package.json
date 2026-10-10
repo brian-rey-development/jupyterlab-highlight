@@ -62,7 +62,7 @@
         "watch:src": "tsc -w --sourceMap",
         "watch:labextension": "jupyter-builder watch .",
         "test:watch": "vitest",
-        "typecheck": "tsc --noEmit -p tsconfig.test.json"
+        "typecheck": "tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p ui-tests/tsconfig.json"
     },
     "dependencies": {
         "@jupyterlab/application": "^4.0.0",

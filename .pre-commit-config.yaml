@@ -34,7 +34,6 @@ repos:
         entry: pnpm exec eslint --max-warnings=0 --fix
         language: system
         types_or: [ts, tsx]
-        exclude: ^ui-tests/
       - id: stylelint
         name: stylelint
         entry: pnpm exec stylelint --fix

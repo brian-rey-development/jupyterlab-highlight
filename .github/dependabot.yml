@@ -15,7 +15,17 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: npm
+    directory: /ui-tests/galata-legacy
+    schedule:
+      interval: weekly
+
   - package-ecosystem: pip
     directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directory: /.github/requirements
     schedule:
       interval: weekly
