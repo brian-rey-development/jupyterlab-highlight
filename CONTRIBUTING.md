@@ -1,80 +1,64 @@
 # Contributing
 
+## Prerequisites
+
+The JavaScript side uses [pnpm](https://pnpm.io) with Node.js 20 or newer, and the Python side uses [uv](https://docs.astral.sh/uv/). The pnpm version is pinned in `package.json`, so `corepack enable` is enough to get the right one. Use pnpm for every JavaScript command and uv for every Python command, and do not commit lock files produced by other tools.
+
 ## Development install
 
-Note: You will need Node.js to build the extension package.
-You may install it from [nodejs.org](https://nodejs.org/en/download). We
-recommend using the latest LTS version of Node.js.
-
-The `jlpm` command is JupyterLab's pinned version of
-[yarn](https://yarnpkg.com/) that is installed with JupyterLab. You may use
-`yarn` or `npm` in lieu of `jlpm` below.
-
 ```bash
-# Clone the repo to your local environment
-# Change directory to the jupyterlab_highlight directory
+git clone https://github.com/OWNER/jupyterlab-highlight.git
+cd jupyterlab-highlight
 
-# Set up a virtual environment and install package in development mode
-python -m venv .venv
+pnpm install
+uv venv
+uv pip install --editable ".[dev]"
 source .venv/bin/activate
-pip install --editable "."
 
-# Link your development version of the extension with JupyterLab
+# Link the development version of the extension into JupyterLab, done once
 jupyter-builder develop . --overwrite
 
-# Rebuild extension Typescript source after making changes
-# IMPORTANT: Unlike the steps above which are performed only once, do this step
-# every time you make a change.
-jlpm build
+# Rebuild after changing the TypeScript source
+pnpm build
 ```
 
-You can watch the source directory and run JupyterLab at the same time in different terminals to watch for changes in the extension's source and automatically rebuild the extension.
+For a faster loop, run the watcher and JupyterLab in two terminals. Every saved change is rebuilt and becomes available after a browser refresh.
 
 ```bash
-# Watch the source directory in one terminal, automatically rebuilding when needed
-jlpm watch
-# Run JupyterLab in another terminal
+pnpm watch
 jupyter lab
 ```
 
-With the watch command running, every saved change will immediately be built locally and available in your running JupyterLab. Refresh JupyterLab to load the change in your browser (you may need to wait several seconds for the extension to be rebuilt).
-
-By default, the `jlpm build` command generates the source maps for this extension to make it easier to debug using the browser dev tools. To also generate source maps for the JupyterLab core extensions, you can run the following command:
-
-```bash
-jupyter lab build --minimize=False
-```
+`pnpm build` writes source maps for this extension. To also get them for the JupyterLab core extensions, run `jupyter lab build --minimize=False`.
 
 ## Development uninstall
 
 ```bash
-pip uninstall jupyterlab_highlight
+uv pip uninstall jupyterlab_highlight
 ```
 
-In development mode, you will also need to remove the symlink created by `jupyter-builder develop`
-command. To find its location, you can run `jupyter labextension list` to figure out where the `labextensions`
-folder is located. Then you can remove the symlink named `jupyterlab-highlight` within that folder.
+In development mode the install also leaves a symlink named `jupyterlab-highlight` inside the `labextensions` folder that `jupyter labextension list` prints, and it has to be removed by hand.
 
-## Testing the extension
+## Checks
 
-#### Frontend tests
-
-This extension is using [Jest](https://jestjs.io/) for JavaScript code testing.
-
-To execute them, execute:
-
-```sh
-jlpm
-jlpm test
+```bash
+pnpm lint:check   # stylelint, prettier and eslint
+pnpm typecheck    # tsc over sources and tests
+pnpm test         # vitest with coverage
 ```
 
-### Integration tests
+`pnpm lint` applies the automatic fixes. The unit tests cover the core and the DOM mapping with table driven and property based cases, and `pnpm test` fails when coverage drops below the thresholds in `vitest.config.mts`. Run `PROPERTY_RUNS=10000 pnpm vitest run src/core/__tests__/property.spec.ts` after changing the planning code.
 
-This extension uses [Playwright](https://playwright.dev/docs/intro) for the integration tests (aka user level tests).
-More precisely, the JupyterLab helper [Galata](https://github.com/jupyterlab/jupyterlab/tree/master/galata) is used to handle testing the extension in JupyterLab.
+The pre-commit hooks run the same tools. Install them once with `uvx pre-commit install`.
 
-More information is provided within the [ui-tests](./ui-tests/README.md) README.
+## Integration tests
+
+The browser tests use [Playwright](https://playwright.dev/docs/intro) through [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata), the JupyterLab test helper, and are described in [ui-tests/README.md](ui-tests/README.md). Visual features such as the context menu, the tooltip and the panel are covered there, because jsdom cannot lay out text.
+
+## Code conventions
+
+TypeScript runs in strict mode without `any`, functions stay short, magic values get named constants, and comments appear only where the reason for the code is not obvious. Commits follow [Conventional Commits](https://www.conventionalcommits.org/) in English, and user visible changes get a line under Unreleased in [CHANGELOG.md](CHANGELOG.md). Design decisions with real alternatives are recorded in [docs/adr](docs/adr), and [docs/architecture.md](docs/architecture.md) explains the layers.
 
 ## Packaging the extension
 
-See [RELEASE](RELEASE.md)
+See [RELEASE.md](RELEASE.md).

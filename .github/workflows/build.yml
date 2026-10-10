@@ -2,154 +2,171 @@ name: Build
 
 on:
   push:
-    branches: main
+    branches: [main]
   pull_request:
-    branches: '*'
+    branches: ['*']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
+env:
+  PYTHON_BUILD_VERSION: '3.13'
+  NODE_VERSION: '22'
+
 jobs:
   build:
+    name: Lint, test and build
     runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-
-    - name: Base Setup
-      uses: jupyterlab/maintainer-tools/.github/actions/base-setup@v1
-
-    - name: Install dependencies
-      run: python -m pip install -U "jupyterlab>=4.0.0,<5"
-
-    - name: Lint the extension
-      run: |
-        set -eux
-        jlpm
-        jlpm run lint:check
-
-    - name: Test the extension
-      run: |
-        set -eux
-        jlpm run test
-
-    - name: Build the extension
-      run: |
-        set -eux
-        python -m pip install .[test]
-
-        jupyter labextension list
-        jupyter labextension list 2>&1 | grep -ie "jupyterlab-highlight.*OK"
-        python -m jupyterlab.browser_check
-
-    - name: Package the extension
-      run: |
-        set -eux
-
-        pip install build
-        python -m build
-        pip uninstall -y "jupyterlab_highlight" jupyterlab
-
-    - name: Upload extension packages
-      uses: actions/upload-artifact@v4
-      with:
-        name: extension-artifacts
-        path: dist/jupyterlab_highlight*
-        if-no-files-found: error
-
-  test_isolated:
-    needs: build
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Install Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'
-        architecture: 'x64'
-    - uses: actions/download-artifact@v4
-      with:
-        name: extension-artifacts
-    - name: Install and Test
-      run: |
-        set -eux
-        # Remove NodeJS, twice to take care of system and locally installed node versions.
-        sudo rm -rf $(which node)
-        sudo rm -rf $(which node)
-
-        pip install "jupyterlab>=4.0.0,<5" jupyterlab_highlight*.whl
-
-
-        jupyter labextension list
-        jupyter labextension list 2>&1 | grep -ie "jupyterlab-highlight.*OK"
-        python -m jupyterlab.browser_check --no-browser-test
-
-  integration-tests:
-    name: Integration tests
-    needs: build
-    runs-on: ubuntu-latest
-
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/pw-browsers
-
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v4
-
-    - name: Base Setup
-      uses: jupyterlab/maintainer-tools/.github/actions/base-setup@v1
-
-    - name: Download extension package
-      uses: actions/download-artifact@v4
-      with:
-        name: extension-artifacts
-
-    - name: Install the extension
-      run: |
-        set -eux
-        python -m pip install "jupyterlab>=4.0.0,<5" jupyterlab_highlight*.whl
-
-    - name: Install dependencies
-      working-directory: ui-tests
-      env:
-        YARN_ENABLE_IMMUTABLE_INSTALLS: 0
-        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
-      run: jlpm install
-
-    - name: Set up browser cache
-      uses: actions/cache@v4
-      with:
-        path: |
-          ${{ github.workspace }}/pw-browsers
-        key: ${{ runner.os }}-${{ hashFiles('ui-tests/yarn.lock') }}
-
-    - name: Install browser
-      run: |
-        set -eux
-        jlpm playwright install chromium --only-shell
-      working-directory: ui-tests
-
-    - name: Execute integration tests
-      working-directory: ui-tests
-      run: |
-        jlpm playwright test
-
-    - name: Upload Playwright Test report
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: jupyterlab_highlight-playwright-tests
-        path: |
-          ui-tests/test-results
-          ui-tests/playwright-report
-
-  check_links:
-    name: Check Links
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: jupyterlab/maintainer-tools/.github/actions/base-setup@v1
-      - uses: jupyterlab/maintainer-tools/.github/actions/check-links@v1
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_BUILD_VERSION }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          uv pip install --system "jupyterlab>=4.0.0,<5" "jupyter-builder>=1.2.0,<2"
+
+      - name: Lint
+        run: pnpm lint:check
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build the extension
+        run: pnpm build:prod
+
+      - name: Build the wheel and the sdist
+        run: uv build
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-artifacts
+          path: dist/jupyterlab_highlight*
+          if-no-files-found: error
+
+  package:
+    name: Install check (${{ matrix.kind }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [wheel, sdist]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension-artifacts
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.10'
+
+      - name: Check the package metadata
+        run: uvx twine check jupyterlab_highlight*
+
+      - name: Install into a clean environment without Node.js
+        run: |
+          set -eux
+          uv venv .check
+          if [ "${{ matrix.kind }}" = wheel ]; then
+            uv pip install --python .check "jupyterlab>=4.0.0,<5" jupyterlab_highlight*.whl
+          else
+            uv pip install --python .check "jupyterlab>=4.0.0,<5" jupyterlab_highlight*.tar.gz
+          fi
+          sudo rm -f "$(which node)" "$(which pnpm)" || true
+          .check/bin/jupyter labextension list 2>&1 | tee list.txt
+          grep -ie "jupyterlab-highlight.*OK" list.txt
+          if grep -ie "jupyterlab-highlight.*incompatible\|jupyterlab-highlight.*warning" list.txt; then exit 1; fi
+          .check/bin/python -m jupyterlab.browser_check --no-browser-test
+
+  e2e:
+    name: E2E (${{ matrix.os }}, JupyterLab ${{ matrix.jupyterlab }}, Python ${{ matrix.python }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.9'
+            jupyterlab: '4.0.13'
+            galata: '~5.0.5'
+          - os: ubuntu-latest
+            python: '3.13'
+            jupyterlab: '4.6.4'
+            galata: '^5.0.5'
+          - os: macos-latest
+            python: '3.13'
+            jupyterlab: '4.6.4'
+            galata: '^5.0.5'
+          - os: windows-latest
+            python: '3.13'
+            jupyterlab: '4.6.4'
+            galata: '^5.0.5'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: ui-tests/pnpm-lock.yaml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: extension-artifacts
+          path: dist
+
+      - name: Install JupyterLab and the extension
+        shell: bash
+        run: uv pip install --system "jupyterlab==${{ matrix.jupyterlab }}" dist/jupyterlab_highlight*.whl
+
+      - name: Install the test dependencies
+        working-directory: ui-tests
+        shell: bash
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm add --save-dev "@jupyterlab/galata@${{ matrix.galata }}"
+          pnpm browsers
+
+      - name: Run the integration tests
+        working-directory: ui-tests
+        run: pnpm test
+
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.os }}-jl${{ matrix.jupyterlab }}-py${{ matrix.python }}
+          path: |
+            ui-tests/test-results
+            ui-tests/playwright-report

@@ -1,29 +1,166 @@
-# jupyterlab_highlight
+# jupyterlab-highlight
 
-[![Github Actions Status](https://github.com/OWNER/jupyterlab-highlight/workflows/Build/badge.svg)](https://github.com/OWNER/jupyterlab-highlight/actions/workflows/build.yml)
+[![Build](https://github.com/OWNER/jupyterlab-highlight/actions/workflows/build.yml/badge.svg)](https://github.com/OWNER/jupyterlab-highlight/actions/workflows/build.yml)
+[![PyPI](https://img.shields.io/pypi/v/jupyterlab_highlight.svg)](https://pypi.org/project/jupyterlab_highlight/)
+[![npm](https://img.shields.io/npm/v/jupyterlab-highlight.svg)](https://www.npmjs.com/package/jupyterlab-highlight)
 
-Highlight markdown in color and attach notes, in notebooks and markdown files.
+Highlight text in color and attach notes to it, directly in rendered markdown files and in the markdown cells of notebooks. A highlight is stored in the document as `==text==`, so the study marks travel with the file, show up in diffs and survive copying, committing and opening the file on another machine.
 
-## Requirements
+![A markdown file with highlights in five colors and a note tooltip](docs/screenshots/preview-overview.png)
 
-- JupyterLab >= 4.0.0
+## What it does
+
+Select text in a rendered markdown preview or in a rendered notebook markdown cell, then pick a color from the context menu or press a shortcut. The extension finds the matching place in the markdown source, wraps it in `==` markers and re-renders. Selections that cross bold, italics, inline code, links, list items, headings, blockquotes or table cells are handled, and every edit is verified before it is applied. If the markers could change how the surrounding markdown is read, the action is refused with a message and the document stays untouched. Applying a highlight and then removing it returns the original text byte for byte.
+
+A highlight can carry a note, written in markdown, which appears as a tooltip on hover or focus and can be edited in a small popover. A side panel lists every highlight of the active document, lets you filter by color, jump to a highlight, edit its note, and export all of it as a study sheet.
+
+The palette is configurable, and every color has an underline pattern as well, so the meaning of a highlight never depends on color vision alone.
+
+## Syntax
+
+```markdown
+The model is ==stateless== by design.
+
+==green:A token== is the unit a language model reads.
+
+The model is ==stateless==[^hl-1] by design.
+
+[^hl-1]: It keeps no memory between calls.
+```
+
+`==text==` uses the default color. `==name:text==` uses the palette color called `name`, where the name is lowercase, may contain digits and hyphens, and is followed directly by the text. A highlight can contain inline formatting such as `==a **bold** word==`, but it never starts inside a formatting span and ends outside it, which keeps the markdown well formed.
+
+A note is a standard markdown footnote. The reference follows the closing marker, and the definition sits at the end of the file or of the notebook cell. Because it is plain footnote syntax, GitHub and most other viewers already show the note as a numbered footnote, and the document stays readable without this extension. A definition whose highlight was deleted by hand is kept visible and listed in the panel as an orphan so that no note is lost silently. The reasoning behind this format is recorded in [ADR 0001](docs/adr/0001-note-storage.md).
+
+## Using it
+
+### Context menu
+
+Right click a selection in a rendered markdown file or markdown cell and open the Highlight submenu to choose a color, add a note or remove the highlight. Remove only appears when the selection touches a highlight, and removing a highlight that has a note asks for confirmation unless that is turned off in the settings.
+
+![The Highlight context submenu](docs/screenshots/context-menu.png)
+
+### Keyboard shortcuts
+
+| Shortcut      | Command                          | Where                                      |
+| ------------- | -------------------------------- | ------------------------------------------ |
+| `Alt H`       | Highlight the selection          | Markdown preview, notebook in command mode |
+| `Alt N`       | Add or edit a note               | Markdown preview, notebook in command mode |
+| `Alt Shift H` | Remove the highlight             | Markdown preview, notebook in command mode |
+| `Alt Shift N` | Show or hide the Highlight panel | Markdown preview, notebook in command mode |
+
+Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight.
+
+### Panel
+
+The Highlight panel opens in the right sidebar. It lists the highlights of the active markdown file, or of all markdown cells of the active notebook in order, with color filter chips, the text, and the note. Clicking an entry scrolls to the highlight and flashes it, notes can be edited inline, and orphaned notes are listed with a delete button.
+
+![The Highlight panel next to a notebook](docs/screenshots/panel.png)
+
+### Export
+
+The panel can copy a study sheet to the clipboard or save it next to the document as `<name>-highlights.md` and open it. The sheet is itself markdown that keeps the `==text==` syntax, so it renders in color inside JupyterLab and still reads well anywhere else.
+
+```markdown
+# Highlights of lecture.md
+
+- ==It is stateless.== _(Key idea, cell 2)_
+
+  It keeps no memory between calls.
+```
+
+## Settings
+
+Open Settings, Settings Editor, Highlight. The same keys can be set in the JSON editor.
+
+| Key                     | Type    | Default  | Meaning                                                                                       |
+| ----------------------- | ------- | -------- | --------------------------------------------------------------------------------------------- |
+| `palette`               | array   | 5 colors | Colors with `name`, `label`, `color`, `darkColor` and `pattern`. Invalid entries are ignored. |
+| `defaultColor`          | string  | `yellow` | Palette color used for `==text==` and when no color is chosen.                                |
+| `notePrefix`            | string  | `hl-`    | Prefix of the footnote labels that store notes, so `hl-` produces `[^hl-1]`.                  |
+| `saveAfterEdit`         | boolean | `true`   | Save the document right after a highlight or note changes.                                    |
+| `confirmRemoveWithNote` | boolean | `true`   | Ask before removing a highlight that has a note.                                              |
+| `contextMenu`           | boolean | `true`   | Show the Highlight entries in the context menu of rendered markdown.                          |
+| `tooltipDelay`          | integer | `300`    | Milliseconds to wait before a note tooltip appears on hover, from 0 to 5000.                  |
+
+The default palette is `yellow` (Key idea, no underline), `green` (Definition, solid), `blue` (Example, dashed), `pink` (Confusing, wavy) and `purple` (To review, dotted), each with a separate background for dark themes. The `pattern` is one of `none`, `solid`, `dashed`, `dotted`, `double` and `wavy`.
+
+## Public API
+
+Other extensions can require the `IHighlightRegistry` token, exported from `jupyterlab-highlight`, to add colors, add entries to the Highlight submenu, read the current selection and react to changes.
+
+```ts
+import {
+  JupyterFrontEnd,
+  JupyterFrontEndPlugin
+} from '@jupyterlab/application';
+import { IHighlightRegistry } from 'jupyterlab-highlight';
+
+const plugin: JupyterFrontEndPlugin<void> = {
+  id: 'my-extension:highlight-integration',
+  autoStart: true,
+  requires: [IHighlightRegistry],
+  activate: (app: JupyterFrontEnd, registry: IHighlightRegistry) => {
+    registry.addColor({
+      name: 'orange',
+      label: 'Exam question',
+      color: '#ffe0b3',
+      darkColor: '#664200',
+      pattern: 'double'
+    });
+    registry.changed.connect((_, change) => {
+      console.log(change.kind, change.path, change.text);
+    });
+  }
+};
+
+export default plugin;
+```
+
+Add `jupyterlab-highlight` to the `dependencies` of your extension so that TypeScript can resolve the token. The full contract is in [`src/tokens.ts`](src/tokens.ts). Signals fire only for edits made through this extension, and `add*` methods return a disposable that undoes exactly that addition.
+
+## Compatibility
+
+| JupyterLab | Status                                                            |
+| ---------- | ----------------------------------------------------------------- |
+| 4.0        | Lowest supported, exercised in CI with 4.0.13 and Python 3.9      |
+| 4.1 to 4.5 | Supported through the same code paths, not run separately in CI   |
+| 4.6        | Latest supported, exercised in CI with 4.6.4 and Python 3.13      |
+| 3.x        | Not supported, the extension is a prebuilt JupyterLab 4 extension |
+
+Python 3.9 to 3.14 are declared in the package metadata. JupyterLab 4.0 renders markdown with marked 4 and 4.6 with marked 17, and the extension is tested against both parsers.
 
 ## Install
-
-To install the extension, execute:
 
 ```bash
 pip install jupyterlab_highlight
 ```
 
-## Uninstall
-
-To remove the extension, execute:
+or, with uv,
 
 ```bash
-pip uninstall jupyterlab_highlight
+uv pip install jupyterlab_highlight
 ```
 
-## Contributing
+Node.js is not needed, because the package ships the compiled extension. To uninstall, run `pip uninstall jupyterlab_highlight`.
 
-If you would like to contribute to this extension, please refer to the [Contributing Guide](CONTRIBUTING.md).
+## Development
+
+The JavaScript side uses [pnpm](https://pnpm.io) and the Python side uses [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/OWNER/jupyterlab-highlight.git
+cd jupyterlab-highlight
+pnpm install
+uv venv
+uv pip install --editable ".[dev]"
+source .venv/bin/activate
+jupyter-builder develop . --overwrite
+pnpm build
+```
+
+Run `pnpm watch` in one terminal and `jupyter lab` in another to rebuild on save. `pnpm test` runs the unit and property tests, and `pnpm lint:check` runs stylelint, prettier and eslint. The browser tests are described in [ui-tests/README.md](ui-tests/README.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow, [docs/architecture.md](docs/architecture.md) for how the pieces fit together and [RELEASE.md](RELEASE.md) for publishing.
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE).

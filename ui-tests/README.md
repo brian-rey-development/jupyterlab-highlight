@@ -1,167 +1,47 @@
-# Integration Testing
+# Integration tests
 
-This folder contains the integration tests of the extension.
+This folder holds the browser tests of the extension. They are written for the [Playwright](https://playwright.dev/docs/intro) test runner with the [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helpers that ship with JupyterLab, so each test drives a real JupyterLab served by the configuration in [jupyter_server_test_config.py](./jupyter_server_test_config.py). The Playwright settings live in [playwright.config.js](./playwright.config.js), and `tests/fixtures.ts` holds the sample markdown and the helpers that open it as a markdown preview or as notebook cells.
 
-They are defined using [Playwright](https://playwright.dev/docs/intro) test runner
-and [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helper.
-
-The Playwright configuration is defined in [playwright.config.js](./playwright.config.js).
-
-The JupyterLab server configuration to use for the integration test is defined
-in [jupyter_server_test_config.py](./jupyter_server_test_config.py).
-
-The default configuration will produce video for failing tests and an HTML report.
-
-> There is a UI mode that you may like; see [that video](https://www.youtube.com/watch?v=jF0yA-JLQW0).
+The suite is a separate pnpm project, so its dependencies never leak into the extension bundle. All commands below start at the repository root.
 
 ## Run the tests
 
-> All commands are assumed to be executed from the root directory
+The extension has to be installed in the Python environment that serves JupyterLab, either as a wheel or through `jupyter-builder develop`.
 
-To run the tests, you need to:
-
-1. Compile the extension:
-
-```sh
-jlpm install
-jlpm build:prod
+```bash
+pnpm install
+pnpm build:prod
+uv venv
+uv pip install "jupyterlab>=4.0.0,<5" "jupyter-builder>=1.2.0,<2" --editable .
+source .venv/bin/activate
+jupyter-builder develop . --overwrite
+cd ui-tests
+pnpm install
+pnpm browsers
+pnpm test
 ```
 
-> Check the extension is installed in JupyterLab.
+Failing tests leave a video and a trace in `ui-tests/test-results`, and the HTML report opens in the browser when the run ends.
 
-2. Install test dependencies (needed only once):
+## Debug and create tests
 
-```sh
-cd ./ui-tests
-jlpm install
-jlpm playwright install
-cd ..
+`pnpm exec playwright test --debug` opens the Playwright inspector. To record a new test, start the server with `pnpm start` in one terminal and run `pnpm exec playwright codegen localhost:8888` in another.
+
+## Update snapshots and screenshots
+
+Visual snapshots are stored next to the specs. Regenerate them with `pnpm test:update`, and review the diff before committing because rendering differs slightly between operating systems.
+
+## Test against another JupyterLab
+
+Galata follows the JupyterLab release line, so a run against the oldest supported JupyterLab pins both together.
+
+```bash
+uv pip install "jupyterlab==4.0.13"
+cd ui-tests
+pnpm add --save-dev @jupyterlab/galata@~5.0.5
+pnpm test
 ```
 
-3. Execute the [Playwright](https://playwright.dev/docs/intro) tests:
+## Upgrade Playwright
 
-```sh
-cd ./ui-tests
-jlpm playwright test
-```
-
-Test results will be shown in the terminal. In case of any test failures, the test report
-will be opened in your browser at the end of the tests execution; see
-[Playwright documentation](https://playwright.dev/docs/test-reporters#html-reporter)
-for configuring that behavior.
-
-## Update the tests snapshots
-
-> All commands are assumed to be executed from the root directory
-
-If you are comparing snapshots to validate your tests, you may need to update
-the reference snapshots stored in the repository. To do that, you need to:
-
-1. Compile the extension:
-
-```sh
-jlpm install
-jlpm build:prod
-```
-
-> Check the extension is installed in JupyterLab.
-
-2. Install test dependencies (needed only once):
-
-```sh
-cd ./ui-tests
-jlpm install
-jlpm playwright install
-cd ..
-```
-
-3. Execute the [Playwright](https://playwright.dev/docs/intro) command:
-
-```sh
-cd ./ui-tests
-jlpm playwright test -u
-```
-
-> Some discrepancy may occurs between the snapshots generated on your computer and
-> the one generated on the CI. To ease updating the snapshots on a PR, you can
-> type `please update playwright snapshots` to trigger the update by a bot on the CI.
-> Once the bot has computed new snapshots, it will commit them to the PR branch.
-
-## Create tests
-
-> All commands are assumed to be executed from the root directory
-
-To create tests, the easiest way is to use the code generator tool of playwright:
-
-1. Compile the extension:
-
-```sh
-jlpm install
-jlpm build:prod
-```
-
-> Check the extension is installed in JupyterLab.
-
-2. Install test dependencies (needed only once):
-
-```sh
-cd ./ui-tests
-jlpm install
-jlpm playwright install
-cd ..
-```
-
-3. Start the server:
-
-```sh
-cd ./ui-tests
-jlpm start
-```
-
-4. Execute the [Playwright code generator](https://playwright.dev/docs/codegen) in **another terminal**:
-
-```sh
-cd ./ui-tests
-jlpm playwright codegen localhost:8888
-```
-
-## Debug tests
-
-> All commands are assumed to be executed from the root directory
-
-To debug tests, a good way is to use the inspector tool of playwright:
-
-1. Compile the extension:
-
-```sh
-jlpm install
-jlpm build:prod
-```
-
-> Check the extension is installed in JupyterLab.
-
-2. Install test dependencies (needed only once):
-
-```sh
-cd ./ui-tests
-jlpm install
-jlpm playwright install
-cd ..
-```
-
-3. Execute the Playwright tests in [debug mode](https://playwright.dev/docs/debug):
-
-```sh
-cd ./ui-tests
-jlpm playwright test --debug
-```
-
-## Upgrade Playwright and the browsers
-
-To update the web browser versions, you must update the package `@playwright/test`:
-
-```sh
-cd ./ui-tests
-jlpm up "@playwright/test"
-jlpm playwright install
-```
+Raise the `@playwright/test` range in `package.json`, run `pnpm install`, and then `pnpm browsers` to fetch the matching Chromium build.
