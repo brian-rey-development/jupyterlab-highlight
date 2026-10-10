@@ -1,5 +1,323 @@
-/*
-    See the JupyterLab Developer Guide for useful CSS Patterns:
+/* Marks. The palette sets --jp-hl-background, --jp-hl-line and --jp-hl-line-style. */
 
-    https://jupyterlab.readthedocs.io/en/stable/developer/css.html
-*/
+.jp-hl {
+  padding: 0 1px;
+  border-radius: 2px;
+  background-color: var(--jp-hl-background, var(--jp-layout-color3));
+  color: inherit;
+  text-decoration-line: var(--jp-hl-line, none);
+  text-decoration-style: var(--jp-hl-line-style, solid);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+.jp-hl-interactive {
+  cursor: pointer;
+}
+
+.jp-hl:focus-visible {
+  outline: 2px solid var(--jp-brand-color1);
+  outline-offset: 1px;
+}
+
+.jp-hl-has-note::after,
+.jp-hl-note-missing::after {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.45em;
+  height: 0.45em;
+  margin-left: 0.2em;
+  border-radius: 50%;
+  vertical-align: super;
+}
+
+.jp-hl-has-note::after {
+  background-color: var(--jp-brand-color1);
+}
+
+.jp-hl-note-missing::after {
+  border: 1px dashed var(--jp-warn-color1);
+}
+
+/* The duration must match FLASH_DURATION_MS in src/lab/constants.ts. */
+.jp-hl-flash {
+  animation: jp-hl-flash 1200ms ease-out;
+}
+
+@keyframes jp-hl-flash {
+  from {
+    box-shadow: 0 0 0 0.3em var(--jp-brand-color2);
+  }
+
+  to {
+    box-shadow: 0 0 0 0.3em transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jp-hl-flash {
+    animation: none;
+    outline: 2px solid var(--jp-brand-color1);
+  }
+}
+
+/* Swatches */
+
+.jp-hl-swatch {
+  display: inline-block;
+  box-sizing: border-box;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--jp-border-color1);
+  border-radius: 50%;
+  background-color: var(--jp-hl-swatch);
+  vertical-align: middle;
+}
+
+body[data-jp-theme-light='false'] .jp-hl-swatch {
+  background-color: var(--jp-hl-swatch-dark);
+}
+
+button.jp-hl-swatch {
+  cursor: pointer;
+}
+
+button.jp-hl-swatch[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--jp-layout-color1),
+    0 0 0 4px var(--jp-brand-color1);
+}
+
+button.jp-hl-swatch:focus-visible {
+  outline: 2px solid var(--jp-brand-color1);
+  outline-offset: 2px;
+}
+
+/* Floating surfaces */
+
+.jp-hl-Popover,
+.jp-hl-Tooltip {
+  z-index: 10000;
+  box-sizing: border-box;
+  border: 1px solid var(--jp-border-color1);
+  border-radius: var(--jp-border-radius);
+  background: var(--jp-layout-color1);
+  box-shadow: var(--jp-elevation-z6);
+  color: var(--jp-ui-font-color1);
+  font-family: var(--jp-ui-font-family);
+  font-size: var(--jp-ui-font-size1);
+}
+
+.jp-hl-Popover {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  padding: 10px;
+}
+
+.jp-hl-Popover-swatches {
+  display: flex;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.jp-hl-Popover-field,
+.jp-hl-Panel-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--jp-border-color1);
+  border-radius: var(--jp-border-radius);
+  background: var(--jp-input-background);
+  color: var(--jp-ui-font-color1);
+  font: inherit;
+  resize: vertical;
+}
+
+.jp-hl-Popover-field:focus,
+.jp-hl-Panel-editor textarea:focus {
+  border-color: var(--jp-brand-color1);
+  outline: 1px solid var(--jp-brand-color1);
+}
+
+.jp-hl-Popover-actions,
+.jp-hl-Panel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jp-hl-Popover-actions button,
+.jp-hl-Panel-buttons button,
+.jp-hl-Panel-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--jp-border-color1);
+  border-radius: var(--jp-border-radius);
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  cursor: pointer;
+  font: inherit;
+}
+
+.jp-hl-Panel-chip {
+  border-radius: 999px;
+}
+
+.jp-hl-Popover-actions button:focus-visible,
+.jp-hl-Panel-buttons button:focus-visible,
+.jp-hl-Panel-chip:focus-visible {
+  outline: 2px solid var(--jp-brand-color1);
+  outline-offset: 1px;
+}
+
+.jp-hl-Panel-buttons button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.jp-hl-Popover-actions button:hover:enabled,
+.jp-hl-Panel-buttons button:hover:enabled,
+.jp-hl-Panel-chip:hover {
+  background: var(--jp-layout-color2);
+}
+
+.jp-hl-Panel-chip[aria-pressed='true'] {
+  border-color: var(--jp-brand-color1);
+  background: var(--jp-brand-color1);
+  color: var(--jp-ui-inverse-font-color1);
+}
+
+.jp-hl-Popover-actions .jp-hl-Popover-primary {
+  border-color: var(--jp-brand-color1);
+  background: var(--jp-brand-color1);
+  color: var(--jp-ui-inverse-font-color1);
+}
+
+.jp-hl-Popover-actions .jp-hl-Popover-primary:hover:enabled {
+  background: var(--jp-brand-color0);
+}
+
+.jp-hl-Popover-actions .jp-hl-Popover-danger {
+  margin-left: auto;
+  border-color: var(--jp-error-color1);
+  color: var(--jp-error-color1);
+}
+
+.jp-hl-Tooltip {
+  max-width: min(24em, calc(100vw - 16px));
+  padding: 6px 10px;
+  pointer-events: none;
+}
+
+.jp-hl-Tooltip-body .jp-RenderedMarkdown {
+  padding: 0;
+}
+
+/* Panel */
+
+.jp-hl-Panel {
+  overflow: auto;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  font-family: var(--jp-ui-font-family);
+  font-size: var(--jp-ui-font-size1);
+}
+
+.jp-hl-Panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.jp-hl-Panel-section h3 {
+  margin: 0;
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size1);
+  font-weight: 600;
+}
+
+.jp-hl-Panel-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jp-hl-Panel-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.jp-hl-Panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jp-hl-Panel-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--jp-border-color2);
+  border-radius: var(--jp-border-radius);
+  background: var(--jp-layout-color0);
+}
+
+.jp-hl-Panel-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.jp-hl-Panel-text:focus-visible {
+  outline: 2px solid var(--jp-brand-color1);
+  outline-offset: 1px;
+}
+
+.jp-hl-Panel-text:hover {
+  color: var(--jp-brand-color1);
+}
+
+.jp-hl-Panel-meta {
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+}
+
+.jp-hl-Panel-note {
+  margin: 0;
+  color: var(--jp-ui-font-color1);
+  white-space: pre-wrap;
+}
+
+.jp-hl-Panel-note:empty {
+  display: none;
+}
+
+.jp-hl-Panel-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jp-hl-Panel-empty {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--jp-ui-font-color2);
+}

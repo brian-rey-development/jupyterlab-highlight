@@ -1,8 +1,157 @@
 {
-  "jupyter.lab.shortcuts": [],
-  "title": "jupyterlab-highlight",
-  "description": "jupyterlab-highlight settings.",
+  "title": "Highlight",
+  "description": "Settings for jupyterlab-highlight.",
+  "jupyter.lab.internationalization": {
+    "selectors": ["title", "description"],
+    "domain": "jupyterlab_highlight"
+  },
+  "jupyter.lab.shortcuts": [
+    {
+      "command": "jupyterlab-highlight:highlight",
+      "keys": ["Alt H"],
+      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+    },
+    {
+      "command": "jupyterlab-highlight:add-note",
+      "keys": ["Alt N"],
+      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+    },
+    {
+      "command": "jupyterlab-highlight:remove",
+      "keys": ["Alt Shift H"],
+      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+    },
+    {
+      "command": "jupyterlab-highlight:toggle-panel",
+      "keys": ["Alt Shift N"],
+      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+    }
+  ],
   "type": "object",
-  "properties": {},
+  "definitions": {
+    "paletteEntry": {
+      "type": "object",
+      "required": ["name", "color"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "description": "Name used in the syntax, for example ==name:text==. Lowercase letters, digits and hyphens, starting with a letter.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "label": {
+          "title": "Label",
+          "description": "Meaning shown to the reader, for example Key idea.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "color": {
+          "title": "Light theme color",
+          "description": "Background in light themes, as hex or rgb(a).",
+          "type": "string"
+        },
+        "darkColor": {
+          "title": "Dark theme color",
+          "description": "Background in dark themes, as hex or rgb(a). Defaults to the light theme color.",
+          "type": "string"
+        },
+        "pattern": {
+          "title": "Underline pattern",
+          "description": "Underline style, so color is never the only distinction.",
+          "type": "string",
+          "enum": ["none", "solid", "dashed", "dotted", "double", "wavy"],
+          "default": "none"
+        }
+      }
+    }
+  },
+  "properties": {
+    "palette": {
+      "title": "Palette",
+      "description": "Highlight colors. Invalid entries are ignored and an empty palette falls back to the default one.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/paletteEntry"
+      },
+      "minItems": 1,
+      "default": [
+        {
+          "name": "yellow",
+          "label": "Key idea",
+          "color": "#fff0a0",
+          "darkColor": "#5c4b00",
+          "pattern": "none"
+        },
+        {
+          "name": "green",
+          "label": "Definition",
+          "color": "#c9f2c7",
+          "darkColor": "#1e4d2b",
+          "pattern": "solid"
+        },
+        {
+          "name": "blue",
+          "label": "Example",
+          "color": "#cfe5ff",
+          "darkColor": "#1c3d63",
+          "pattern": "dashed"
+        },
+        {
+          "name": "pink",
+          "label": "Confusing",
+          "color": "#ffd3e6",
+          "darkColor": "#6a1f3f",
+          "pattern": "wavy"
+        },
+        {
+          "name": "purple",
+          "label": "To review",
+          "color": "#e4d7ff",
+          "darkColor": "#43306b",
+          "pattern": "dotted"
+        }
+      ]
+    },
+    "defaultColor": {
+      "title": "Default color",
+      "description": "Name of the palette color used when none is chosen.",
+      "type": "string",
+      "default": "yellow"
+    },
+    "notePrefix": {
+      "title": "Note label prefix",
+      "description": "Prefix of the footnote labels that store notes, for example hl- gives [^hl-1].",
+      "type": "string",
+      "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]{0,62})?$",
+      "default": "hl-"
+    },
+    "saveAfterEdit": {
+      "title": "Save after edit",
+      "description": "Save the document right after a highlight or note changes.",
+      "type": "boolean",
+      "default": true
+    },
+    "confirmRemoveWithNote": {
+      "title": "Confirm removing highlights with notes",
+      "description": "Ask for confirmation before removing a highlight that has a note.",
+      "type": "boolean",
+      "default": true
+    },
+    "contextMenu": {
+      "title": "Context menu",
+      "description": "Show the Highlight entries in the context menu of rendered markdown.",
+      "type": "boolean",
+      "default": true
+    },
+    "tooltipDelay": {
+      "title": "Note tooltip delay",
+      "description": "Milliseconds to wait before showing a note on hover.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5000,
+      "default": 300
+    }
+  },
   "additionalProperties": false
 }
