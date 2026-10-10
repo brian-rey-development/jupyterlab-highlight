@@ -13,7 +13,7 @@ All notable changes to this project are documented in this file. The format foll
 - Note tooltip and note popover, rendered through the sanitizing markdown renderer of JupyterLab.
 - Highlight panel in the sidebar with color filters, jump to highlight, inline note editing and export of a study sheet to the clipboard or to a markdown file.
 - Settings for the palette, default color, note label prefix, saving after edits, removal confirmation, context menu and tooltip delay.
-- Palette entries with an underline pattern next to the color, so color is never the only distinction.
+- Palette entries with an optional underline pattern next to the color, used by four of the five default colors.
 - Public `IHighlightRegistry` token for adding colors and menu actions, reading the selection and listening to changes.
 - Support for JupyterLab 4.0 to 4.6 and Python 3.9 to 3.14.
 

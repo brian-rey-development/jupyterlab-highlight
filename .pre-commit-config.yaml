@@ -1,7 +1,7 @@
 default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b # frozen: v5.0.0
     hooks:
       - id: check-case-conflict
       - id: check-executables-have-shebangs
@@ -16,7 +16,7 @@ repos:
         args: ['--maxkb=1024']
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.10
+    rev: 41d2daf392fbf43341a77f24a9c6481a4b66af98 # frozen: v0.9.10
     hooks:
       - id: ruff
         args: [--fix]

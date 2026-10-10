@@ -1,11 +1,11 @@
 # ADR 0001. Where highlight notes are stored
 
-| Field    | Value                    |
-| -------- | ------------------------ |
-| Status   | Accepted                 |
-| Date     | 2026-10-09               |
-| Deciders | Maintainers              |
-| Syntax   | Version 1 (see below)    |
+| Field    | Value                 |
+| -------- | --------------------- |
+| Status   | Accepted              |
+| Date     | 2026-10-09            |
+| Deciders | Maintainers           |
+| Syntax   | Version 1 (see below) |
 
 ## Context
 

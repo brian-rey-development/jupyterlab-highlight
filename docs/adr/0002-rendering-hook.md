@@ -26,13 +26,13 @@ Both `MarkdownCell` and `MarkdownViewer` obtain their renderer with
 
 ## Options considered
 
-| Option | Verdict |
-| ------ | ------- |
-| Page wide `MutationObserver` that rewrites text nodes (the prototype) | Rejected. Scans the whole page, runs after paint (visible flash), only sees single text nodes so it cannot cross `**bold**`, and mutates DOM it does not own. |
-| Replace the `IMarkdownParser` provider | Rejected. The token has a single provider, so this means disabling `@jupyterlab/markedparser-extension:plugin`, losing its mermaid and code highlighting support and conflicting with any other extension that does the same. |
-| Register a marked extension with `marked.use` | Not available. The marked instance is private to the parser plugin in every 4.x release and no registration API is exposed. |
-| Post process the rendered DOM inside a renderer subclass | Rejected. Rendering awaits URL resolution, so a paint can happen before the post processing, and the DOM again only offers text nodes. |
-| Replace the `text/markdown` renderer factory with a `RenderedMarkdown` subclass that rewrites the source before calling the stock pipeline | **Chosen.** |
+| Option                                                                                                                                     | Verdict                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page wide `MutationObserver` that rewrites text nodes (the prototype)                                                                      | Rejected. Scans the whole page, runs after paint (visible flash), only sees single text nodes so it cannot cross `**bold**`, and mutates DOM it does not own.                                                                 |
+| Replace the `IMarkdownParser` provider                                                                                                     | Rejected. The token has a single provider, so this means disabling `@jupyterlab/markedparser-extension:plugin`, losing its mermaid and code highlighting support and conflicting with any other extension that does the same. |
+| Register a marked extension with `marked.use`                                                                                              | Not available. The marked instance is private to the parser plugin in every 4.x release and no registration API is exposed.                                                                                                   |
+| Post process the rendered DOM inside a renderer subclass                                                                                   | Rejected. Rendering awaits URL resolution, so a paint can happen before the post processing, and the DOM again only offers text nodes.                                                                                        |
+| Replace the `text/markdown` renderer factory with a `RenderedMarkdown` subclass that rewrites the source before calling the stock pipeline | **Chosen.**                                                                                                                                                                                                                   |
 
 ## Decision
 

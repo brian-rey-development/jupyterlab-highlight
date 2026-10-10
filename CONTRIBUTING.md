@@ -49,7 +49,7 @@ pnpm test         # vitest with coverage
 
 `pnpm lint` applies the automatic fixes. The unit tests cover the core and the DOM mapping with table driven and property based cases, and `pnpm test` fails when coverage drops below the thresholds in `vitest.config.mts`. Run `PROPERTY_RUNS=10000 pnpm vitest run src/core/__tests__/property.spec.ts` after changing the planning code.
 
-The pre-commit hooks run the same tools. Install them once with `uvx pre-commit install`.
+The pre-commit hooks run the same tools. Install them once with `uvx pre-commit install`. Their revisions are pinned to commit SHAs, and `uvx pre-commit autoupdate --freeze` moves them forward.
 
 ## Integration tests
 

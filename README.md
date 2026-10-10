@@ -10,11 +10,11 @@ Highlight text in color and attach notes to it, directly in rendered markdown fi
 
 ## What it does
 
-Select text in a rendered markdown preview or in a rendered notebook markdown cell, then pick a color from the context menu or press a shortcut. The extension finds the matching place in the markdown source, wraps it in `==` markers and re-renders. Selections that cross bold, italics, inline code, links, list items, headings, blockquotes or table cells are handled, and every edit is verified before it is applied. If the markers could change how the surrounding markdown is read, the action is refused with a message and the document stays untouched. Applying a highlight and then removing it returns the original text byte for byte.
+Select text in a rendered markdown preview or in a rendered notebook markdown cell, then pick a color from the context menu or press a shortcut. The extension finds the matching place in the markdown source, wraps it in `==` markers and re-renders. Selections that cross bold, italics, inline code, links, list items, headings, blockquotes or table cells are handled, and every edit is verified before it is applied. If the markers could change how the surrounding markdown is read, the action is refused with a message and the document stays untouched. Applying a highlight and then removing it returns the original text byte for byte. For a markdown file the extension saves after each change unless `saveAfterEdit` is turned off, while a notebook is only modified in memory and stays unsaved until you save it yourself.
 
 A highlight can carry a note, written in markdown, which appears as a tooltip on hover or focus and can be edited in a small popover. A side panel lists every highlight of the active document, lets you filter by color, jump to a highlight, edit its note, and export all of it as a study sheet.
 
-The palette is configurable, and every color has an underline pattern as well, so the meaning of a highlight never depends on color vision alone.
+The palette is configurable, and each palette entry can carry an underline pattern next to its color. Four of the five default colors use one (solid, dashed, wavy and dotted), while the default yellow, labeled Key idea, has the pattern `none` and is told apart by color and by its label in the menu, the tooltip and the panel. Give every entry a distinct pattern in the `palette` setting when color vision matters for your readers.
 
 ## Syntax
 
@@ -36,24 +36,28 @@ A note is a standard markdown footnote. The reference follows the closing marker
 
 ### Context menu
 
-Right click a selection in a rendered markdown file or markdown cell and open the Highlight submenu to choose a color, add a note or remove the highlight. Remove only appears when the selection touches a highlight, and removing a highlight that has a note asks for confirmation unless that is turned off in the settings.
+Right click a selection in a rendered markdown file or markdown cell and open the Highlight submenu to choose a color, add a note or remove the highlight. Remove only appears when the selection touches a highlight, and removing a highlight that has a note asks for confirmation unless that is turned off in the settings. The submenu can be hidden with the `contextMenu` setting, in which case the commands stay available from the command palette and the shortcuts.
 
 ![The Highlight context submenu](docs/screenshots/context-menu.png)
 
 ### Keyboard shortcuts
 
-| Shortcut      | Command                          | Where                                      |
-| ------------- | -------------------------------- | ------------------------------------------ |
-| `Alt H`       | Highlight the selection          | Markdown preview, notebook in command mode |
-| `Alt N`       | Add or edit a note               | Markdown preview, notebook in command mode |
-| `Alt Shift H` | Remove the highlight             | Markdown preview, notebook in command mode |
-| `Alt Shift N` | Show or hide the Highlight panel | Markdown preview, notebook in command mode |
+| Shortcut      | Command                  | Where                                      |
+| ------------- | ------------------------ | ------------------------------------------ |
+| `Alt H`       | Highlight the selection  | Markdown preview, notebook in command mode |
+| `Alt N`       | Add or edit a note       | Markdown preview, notebook in command mode |
+| `Alt Shift H` | Remove the highlight     | Markdown preview, notebook in command mode |
+| `Alt Shift N` | Show the Highlight panel | Markdown preview, notebook in command mode |
 
-Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight.
+`Alt H` applies the default color from the settings, whereas `Alt N` on a selection without a highlight opens the note popover with the color swatches, so one keystroke picks the color and writes the note together. `Alt Shift N` only shows the panel and never hides it, so close the panel from its sidebar tab. Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight.
+
+On macOS, Option combined with a letter types a special character in some keyboard layouts, so if `Alt H` does nothing on your machine, rebind the commands to a combination that your layout leaves alone.
+
+The whole workflow also works without a mouse. Enable caret browsing in the browser (F7 in Chrome and Firefox), move the caret with the arrow keys while holding Shift to select text in the rendered markdown, press `Alt H` to highlight it, and press `Alt N` to write a note. A highlight is a focusable element, so `Tab` reaches it, `Enter` opens its note editor and its note appears as a tooltip while it has keyboard focus.
 
 ### Panel
 
-The Highlight panel opens in the right sidebar. It lists the highlights of the active markdown file, or of all markdown cells of the active notebook in order, with color filter chips, the text, and the note. Clicking an entry scrolls to the highlight and flashes it, notes can be edited inline, and orphaned notes are listed with a delete button.
+The Highlight panel opens in the right sidebar. It lists the highlights of the active markdown file, or of all markdown cells of the active notebook in order, with color filter chips, the text, and the note. Clicking an entry scrolls to the highlight, flashes it and moves keyboard focus to it, notes can be edited inline, and orphaned notes are listed with a delete button.
 
 ![The Highlight panel next to a notebook](docs/screenshots/panel.png)
 
@@ -78,12 +82,12 @@ Open Settings, Settings Editor, Highlight. The same keys can be set in the JSON 
 | `palette`               | array   | 5 colors | Colors with `name`, `label`, `color`, `darkColor` and `pattern`. Invalid entries are ignored. |
 | `defaultColor`          | string  | `yellow` | Palette color used for `==text==` and when no color is chosen.                                |
 | `notePrefix`            | string  | `hl-`    | Prefix of the footnote labels that store notes, so `hl-` produces `[^hl-1]`.                  |
-| `saveAfterEdit`         | boolean | `true`   | Save the document right after a highlight or note changes.                                    |
+| `saveAfterEdit`         | boolean | `true`   | Save a markdown file right after a highlight or note changes. Notebooks are never saved.      |
 | `confirmRemoveWithNote` | boolean | `true`   | Ask before removing a highlight that has a note.                                              |
-| `contextMenu`           | boolean | `true`   | Show the Highlight entries in the context menu of rendered markdown.                          |
+| `contextMenu`           | boolean | `true`   | Show the Highlight submenu in the context menu of rendered markdown.                          |
 | `tooltipDelay`          | integer | `300`    | Milliseconds to wait before a note tooltip appears on hover, from 0 to 5000.                  |
 
-The default palette is `yellow` (Key idea, no underline), `green` (Definition, solid), `blue` (Example, dashed), `pink` (Confusing, wavy) and `purple` (To review, dotted), each with a separate background for dark themes. The `pattern` is one of `none`, `solid`, `dashed`, `dotted`, `double` and `wavy`.
+The default palette is `yellow` (Key idea, no underline), `green` (Definition, solid), `blue` (Example, dashed), `pink` (Confusing, wavy) and `purple` (To review, dotted), each with a separate background for dark themes. Setting titles and descriptions are translatable through the JupyterLab language packs, and so are the labels of the default palette, but labels you write into your own `palette` setting are shown as typed. The `pattern` is one of `none`, `solid`, `dashed`, `dotted`, `double` and `wavy`.
 
 ## Public API
 
