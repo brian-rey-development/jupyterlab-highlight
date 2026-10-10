@@ -140,3 +140,54 @@ describe('note edits', () => {
     expect(html).toContain('jp-hl-has-note');
   });
 });
+
+describe('hostile note bodies', () => {
+  const HOSTILE = [
+    'x\n\n[^hl-9]: injected def',
+    '[^a]: first line',
+    '> [^a]: quoted',
+    '- [^a]: listed',
+    'x\n\n   [^a]: indented',
+    'x\n\n\t[^a]: tabbed',
+    '```\n[^a]: fenced\n```',
+    'x\n[^a]: same paragraph',
+    '[^a]:',
+    '[^hl-1]: self'
+  ];
+  const definitionsAfter = (note: string) => {
+    const result = planSetNote(analyze('==a== b\n'), 0, note, OPTIONS);
+    return result.ok ? [...analyze(result.source).definitions.keys()] : null;
+  };
+
+  it.each(HOSTILE)('never adds a definition for %j', note => {
+    expect(definitionsAfter(note)).toEqual(['hl-1']);
+  });
+
+  it('keeps the escaped text readable and stable', () => {
+    const after = expectOk(
+      planSetNote(analyze(DOC), 0, 'x\n\n[^hl-9]: injected def', OPTIONS)
+    );
+    expect(after).toContain('    \\[^hl-9]: injected def');
+    const again = planSetNote(
+      analyze(after),
+      0,
+      'x\n\n\\[^hl-9]: injected def',
+      OPTIONS
+    );
+    expect(again).toEqual({ ok: false, reason: 'unchanged' });
+  });
+
+  it('never changes the definition set for arbitrary bodies', () => {
+    const line = fc.oneof(
+      fc.string({ maxLength: 12 }),
+      fc.constantFrom('[^a]: d', '  [^b]: d', '> [^c]: d', '- [^d]: d', '[^e]:')
+    );
+    fc.assert(
+      fc.property(fc.array(line, { maxLength: 5 }), lines => {
+        const defs = definitionsAfter(lines.join('\n'));
+        return defs === null || (defs.length === 1 && defs[0] === 'hl-1');
+      }),
+      { numRuns: 1000 }
+    );
+  });
+});

@@ -46,6 +46,29 @@ function snake<T>(
   return x;
 }
 
+function movesDown(
+  v: Int32Array,
+  offset: number,
+  k: number,
+  d: number
+): boolean {
+  return k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]);
+}
+
+function furthestReach<T>(
+  a: readonly T[],
+  b: readonly T[],
+  v: Int32Array,
+  offset: number,
+  d: number,
+  k: number
+): number {
+  const x0 = movesDown(v, offset, k, d)
+    ? v[offset + k + 1]
+    : v[offset + k - 1] + 1;
+  return snake(a, b, x0, x0 - k);
+}
+
 function forward<T>(
   a: readonly T[],
   b: readonly T[],
@@ -57,10 +80,7 @@ function forward<T>(
   for (let d = 0; d <= maxD; d += 1) {
     trace.push(v.slice(offset - d - 1, offset + d + 2));
     for (let k = -d; k <= d; k += 2) {
-      const down =
-        k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]);
-      const x0 = down ? v[offset + k + 1] : v[offset + k - 1] + 1;
-      const x = snake(a, b, x0, x0 - k);
+      const x = furthestReach(a, b, v, offset, d, k);
       v[offset + k] = x;
       if (x >= a.length && x - k >= b.length) {
         return trace;
@@ -68,6 +88,28 @@ function forward<T>(
     }
   }
   return null;
+}
+
+function traceAt(v: Int32Array, d: number, k: number): number {
+  return v[k + d + 1];
+}
+
+function previousDiagonal(v: Int32Array, d: number, k: number): number {
+  const down =
+    k === -d || (k !== d && traceAt(v, d, k - 1) < traceAt(v, d, k + 1));
+  return down ? k + 1 : k - 1;
+}
+
+function pushDiagonal(
+  pairs: Array<[number, number]>,
+  x: number,
+  y: number,
+  prevX: number,
+  prevY: number
+): void {
+  while (x > prevX && y > prevY) {
+    pairs.push([--x, --y]);
+  }
 }
 
 function backtrack<T>(
@@ -80,19 +122,18 @@ function backtrack<T>(
   let y = b.length;
   for (let d = trace.length - 1; d >= 0; d -= 1) {
     const v = trace[d];
-    const at = (k: number) => v[k + d + 1];
-    const k = x - y;
-    const down = k === -d || (k !== d && at(k - 1) < at(k + 1));
-    const prevK = down ? k + 1 : k - 1;
-    const prevX = d === 0 ? 0 : at(prevK);
+    const prevK = previousDiagonal(v, d, x - y);
+    const prevX = d === 0 ? 0 : traceAt(v, d, prevK);
     const prevY = d === 0 ? 0 : prevX - prevK;
-    while (x > prevX && y > prevY) {
-      pairs.push([--x, --y]);
-    }
+    pushDiagonal(pairs, x, y, prevX, prevY);
     x = prevX;
     y = prevY;
   }
   return pairs.reverse();
+}
+
+function diagonal(startA: number, startB: number, length: number): Matches {
+  return Array.from({ length }, (_, i) => [startA + i, startB + i] as const);
 }
 
 /**
@@ -112,14 +153,11 @@ export function matchSequences<T>(
   if (trace === null) {
     return null;
   }
-  const head = Array.from({ length: prefix }, (_, i) => [i, i] as const);
+  const head = diagonal(0, 0, prefix);
   const middle = backtrack(midA, midB, trace).map(
     ([x, y]) => [x + prefix, y + prefix] as const
   );
-  const tail = Array.from(
-    { length: suffix },
-    (_, i) => [a.length - suffix + i, b.length - suffix + i] as const
-  );
+  const tail = diagonal(a.length - suffix, b.length - suffix, suffix);
   return [...head, ...middle, ...tail];
 }
 

@@ -73,6 +73,29 @@ function sameStructure(before: IAnalysis, after: IAnalysis): boolean {
   );
 }
 
+function expectedHighlights(
+  before: IAnalysis,
+  edits: readonly IEdit[],
+  touched: ReadonlySet<number>,
+  added: readonly IExpectedHighlight[]
+): IExpectedHighlight[] {
+  const kept = before.highlights
+    .filter(h => !touched.has(h.index))
+    .map(h => expectationOf(edits, h));
+  return [...kept, ...added].sort((a, b) => a.start - b.start);
+}
+
+function exactly(
+  after: IAnalysis,
+  expected: readonly IExpectedHighlight[]
+): boolean {
+  return (
+    expected.length === after.highlights.length &&
+    expected.every((e, i) => matches(after.highlights[i], e)) &&
+    new Set(expected.map(key)).size === expected.length
+  );
+}
+
 /**
  * Apply `edits` and accept the result only if the markdown structure is
  * unchanged once highlight syntax is ignored, and the highlights are
@@ -91,13 +114,6 @@ export function verifyEdit(
   if (keepStructure && !sameStructure(before, after)) {
     return null;
   }
-  const kept = before.highlights
-    .filter(h => !touched.has(h.index))
-    .map(h => expectationOf(edits, h));
-  const expected = [...kept, ...added].sort((a, b) => a.start - b.start);
-  const same =
-    expected.length === after.highlights.length &&
-    expected.every((e, i) => matches(after.highlights[i], e)) &&
-    new Set(expected.map(key)).size === expected.length;
-  return same ? { analysis: after, source } : null;
+  const expected = expectedHighlights(before, edits, touched, added);
+  return exactly(after, expected) ? { analysis: after, source } : null;
 }

@@ -14,10 +14,25 @@ import { renderedTokens, selectedTokenRange, tokenChars } from '../text';
 
 const marked = new Marked({ gfm: true });
 
+function markdownToHtml(markdown: string): string {
+  const html = marked.parse(markdown, { async: false });
+  if (typeof html !== 'string') {
+    throw new Error('marked returned a promise for a synchronous parse');
+  }
+  return html;
+}
+
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error('expected a value');
+  }
+  return value;
+}
+
 /** JupyterLab's pipeline with math already typeset into opaque elements. */
 function typeset(markdown: string): string {
   const parts = removeMath(markdown);
-  const html = marked.parse(parts.text, { async: false }) as string;
+  const html = markdownToHtml(parts.text);
   return html.replace(/@@\d+@@/g, '<mjx-container>math</mjx-container>');
 }
 
@@ -61,14 +76,14 @@ describe('rendered text', () => {
     const range = domRange(host, 2, 7);
     expect(selectedTokenRange(tokens, range)).toEqual({ first: 2, last: 7 });
     const element = document.createRange();
-    element.selectNodeContents(host.querySelector('strong') as Node);
+    element.selectNodeContents(present(host.querySelector('strong')));
     expect(selectedTokenRange(tokens, element)).toEqual({ first: 5, last: 8 });
   });
 
   it('returns null for a collapsed range', () => {
     const host = mount('abc\n');
     const range = document.createRange();
-    range.setStart(host.firstChild?.firstChild as Node, 1);
+    range.setStart(present(host.firstChild?.firstChild), 1);
     expect(selectedTokenRange(renderedTokens(host), range)).toBeNull();
   });
 });

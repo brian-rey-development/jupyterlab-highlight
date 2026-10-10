@@ -38,18 +38,25 @@ interface ITreeIndex {
   readonly containers: Array<{ node: Nodes; definition: string | null }>;
 }
 
-function collectContainers(
-  node: Nodes,
-  definition: string | null,
-  out: ITreeIndex['containers']
-): void {
-  if (isContainer(node)) {
-    out.push({ node, definition });
-    return;
+function collectContainers(root: Nodes): ITreeIndex['containers'] {
+  const out: ITreeIndex['containers'] = [];
+  const stack: Array<{ node: Nodes; definition: string | null }> = [
+    { node: root, definition: null }
+  ];
+  for (let item = stack.pop(); item; item = stack.pop()) {
+    const { node, definition } = item;
+    if (isContainer(node)) {
+      out.push({ node, definition });
+      continue;
+    }
+    const inner =
+      node.type === 'footnoteDefinition' ? node.identifier : definition;
+    const children = childrenOf(node);
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      stack.push({ node: children[i], definition: inner });
+    }
   }
-  const inner =
-    node.type === 'footnoteDefinition' ? node.identifier : definition;
-  childrenOf(node).forEach(child => collectContainers(child, inner, out));
+  return out;
 }
 
 function indexNode(source: string, node: Nodes, index: ITreeIndex): void {
@@ -76,10 +83,9 @@ function indexTree(source: string, tree: Root): ITreeIndex {
     atoms: [],
     refs: [],
     definitions: [],
-    containers: []
+    containers: collectContainers(tree)
   };
   walk(tree, node => indexNode(source, node, index));
-  collectContainers(tree, null, index.containers);
   return index;
 }
 
@@ -251,6 +257,17 @@ function toContainers(index: ITreeIndex): IContainer[] {
   }));
 }
 
+function analyzeNotes(source: string, located: ILocated) {
+  const { index } = located;
+  const definitions = noteDefinitions(source, index.definitions);
+  const drafts = located.found.map(f => f.draft);
+  const referenceCounts = countReferences(index.refs, drafts);
+  const orphans = [...definitions.values()].filter(
+    d => !referenceCounts.get(d.identifier)
+  );
+  return { definitions, orphans, referenceCounts };
+}
+
 /**
  * Parse `source` and locate every highlight, note and visible character.
  * Pure and deterministic, the same source always yields the same result.
@@ -259,24 +276,17 @@ export function analyze(source: string): IAnalysis {
   const located = locate(source);
   const { tree, index, math, hidden } = located;
   const visible = visibleOf(source, located);
-  const definitions = noteDefinitions(source, index.definitions);
-  const drafts = located.found.map(f => f.draft);
-  const referenceCounts = countReferences(index.refs, drafts);
-  const orphans = [...definitions.values()].filter(
-    d => !referenceCounts.get(d.identifier)
-  );
+  const notes = analyzeNotes(source, located);
   return {
     source,
     tree,
     highlights: toHighlights(located, visible),
-    definitions,
-    orphans,
+    ...notes,
     containers: toContainers(index),
     visible,
     atoms: [...index.atoms, ...math],
     math,
     hidden,
-    spans: index.spans,
-    referenceCounts
+    spans: index.spans
   };
 }

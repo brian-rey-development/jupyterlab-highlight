@@ -4,7 +4,8 @@ import {
   DEFAULT_PALETTE,
   paletteStylesheet,
   resolveDefaultColor,
-  sanitizePalette
+  sanitizePalette,
+  toPaletteEntry
 } from '../palette';
 import { openMarker } from '../syntax';
 
@@ -79,6 +80,21 @@ describe('palette settings', () => {
   it('falls back to the defaults when nothing is valid', () => {
     expect(sanitizePalette([])).toEqual(DEFAULT_PALETTE);
     expect(sanitizePalette('x')).toEqual(DEFAULT_PALETTE);
+  });
+
+  it('validates a single entry without a default fallback', () => {
+    expect(
+      toPaletteEntry({ name: 'ok', color: '#abc', pattern: 'wavy' })
+    ).toEqual({
+      name: 'ok',
+      label: 'ok',
+      color: '#abc',
+      darkColor: '#abc',
+      pattern: 'wavy'
+    });
+    expect(toPaletteEntry({ name: 'ok', color: 'red; }' })).toBeNull();
+    expect(toPaletteEntry(null)).toBeNull();
+    expect(toPaletteEntry('ok')).toBeNull();
   });
 
   it('resolves the default color', () => {

@@ -49,23 +49,30 @@ function textTokens(node: Text): IRenderedToken[] {
   }));
 }
 
+function isText(node: Node): node is Text {
+  return node.nodeType === Node.TEXT_NODE;
+}
+
+function isElement(node: Node): node is Element {
+  return node.nodeType === Node.ELEMENT_NODE;
+}
+
 function collect(node: Node, out: IRenderedToken[]): void {
-  if (node.nodeType === Node.TEXT_NODE) {
-    out.push(...textTokens(node as Text));
+  if (isText(node)) {
+    out.push(...textTokens(node));
     return;
   }
-  if (node.nodeType !== Node.ELEMENT_NODE) {
+  if (!isElement(node)) {
     return;
   }
-  const element = node as Element;
-  if (element.matches(SKIPPED_SELECTOR)) {
+  if (node.matches(SKIPPED_SELECTOR)) {
     return;
   }
-  if (element.matches(OPAQUE_SELECTOR)) {
-    out.push({ char: null, ...elementPoints(element) });
+  if (node.matches(OPAQUE_SELECTOR)) {
+    out.push({ char: null, ...elementPoints(node) });
     return;
   }
-  element.childNodes.forEach(child => collect(child, out));
+  node.childNodes.forEach(child => collect(child, out));
 }
 
 /**

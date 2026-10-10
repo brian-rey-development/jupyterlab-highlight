@@ -9,6 +9,13 @@ export const COLOR_CLASS_PREFIX = 'jp-hl-c-';
 export const HAS_NOTE_CLASS = 'jp-hl-has-note';
 export const MISSING_NOTE_CLASS = 'jp-hl-note-missing';
 const CLOSE_TAG = '</mark>';
+const OPEN_TAG_HEAD = '<mark class="';
+const OPEN_TAG_TAIL = '">';
+const CLASS_NAME = '[a-z0-9 -]+';
+const HIGHLIGHT_TAGS = new RegExp(
+  `${OPEN_TAG_HEAD}${CLASS_NAME}${OPEN_TAG_TAIL}|${CLOSE_TAG}`,
+  'g'
+);
 const ESCAPE = '\\';
 
 /** Cheap test used to skip the parser for sources without any syntax. */
@@ -35,7 +42,12 @@ function noteClass(analysis: IAnalysis, h: IHighlight): string[] {
  */
 export function openTag(analysis: IAnalysis, h: IHighlight): string {
   const classes = [MARK_CLASS, colorClass(h.color), ...noteClass(analysis, h)];
-  return `<mark class="${classes.join(' ')}">`;
+  return `${OPEN_TAG_HEAD}${classes.join(' ')}${OPEN_TAG_TAIL}`;
+}
+
+/** Remove the `<mark>` tags that `renderSource` emits, leaving the text. */
+export function stripHighlightTags(html: string): string {
+  return html.replace(HIGHLIGHT_TAGS, '');
 }
 
 function attachedDefinitions(analysis: IAnalysis): IRange[] {

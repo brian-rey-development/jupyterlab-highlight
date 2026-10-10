@@ -1,7 +1,11 @@
 import { analyze } from '../analyze';
 import type { IEdit } from '../diff';
 import type { IAnalysis, IHighlight, INoteLink } from '../model';
-import { normalizeNote, serializeDefinition } from '../notes';
+import {
+  neutralizeDefinitions,
+  normalizeNote,
+  serializeDefinition
+} from '../notes';
 import type { IRange } from '../range';
 import {
   isNoteLabel,
@@ -12,7 +16,7 @@ import {
 import { planHighlightDetailed } from './highlight';
 import { definitionRemoval, releasedDefinitions } from './remove';
 import { fail, IChange, IPlanOptions, PlanResult, succeed } from './result';
-import { mapEnd, mapStart, verifyEdit } from './verify';
+import { IExpectedHighlight, mapEnd, mapStart, verifyEdit } from './verify';
 
 const DEFINITION_SEPARATOR = '\n\n';
 const TRAILING_SPACE = /\s*$/;
@@ -75,6 +79,21 @@ function existingNoteEdits(
   return { edits, identifier: note.identifier };
 }
 
+function newNoteEdits(
+  analysis: IAnalysis,
+  h: IHighlight,
+  label: string,
+  markdown: string
+): INoteEdits {
+  const at = h.close.end;
+  const ref = { start: at, end: at, text: noteReference(label) };
+  const definition = appendDefinition(analysis.source, label, markdown);
+  return {
+    edits: combine([ref, definition]),
+    identifier: normalizeLabel(label)
+  };
+}
+
 function noteEdits(
   analysis: IAnalysis,
   h: IHighlight,
@@ -85,16 +104,7 @@ function noteEdits(
     return existingNoteEdits(analysis, h.note, markdown);
   }
   const label = nextNoteLabel(prefix, takenLabels(analysis));
-  if (!isNoteLabel(label)) {
-    return null;
-  }
-  const at = h.close.end;
-  const ref = { start: at, end: at, text: noteReference(label) };
-  const definition = appendDefinition(analysis.source, label, markdown);
-  return {
-    edits: combine([ref, definition]),
-    identifier: normalizeLabel(label)
-  };
+  return isNoteLabel(label) ? newNoteEdits(analysis, h, label, markdown) : null;
 }
 
 function noteChange(
@@ -105,6 +115,18 @@ function noteChange(
   return { kind, text: h.text, color: h.color, note };
 }
 
+function expectedNoted(
+  h: IHighlight,
+  { edits, identifier }: INoteEdits
+): IExpectedHighlight {
+  return {
+    start: mapStart(edits, h.open.start),
+    end: mapEnd(edits, h.close.end),
+    color: h.color,
+    note: identifier
+  };
+}
+
 function verifyNote(
   analysis: IAnalysis,
   h: IHighlight,
@@ -112,12 +134,7 @@ function verifyNote(
   markdown: string
 ): PlanResult {
   const { edits, identifier } = planned;
-  const expected = {
-    start: mapStart(edits, h.open.start),
-    end: mapEnd(edits, h.close.end),
-    color: h.color,
-    note: identifier
-  };
+  const expected = expectedNoted(h, planned);
   const verified = verifyEdit(analysis, edits, new Set([h.index]), [expected]);
   const stored = verified?.analysis.definitions.get(identifier)?.markdown;
   if (!verified || stored !== markdown) {
@@ -172,7 +189,7 @@ export function planSetNote(
   if (!h) {
     return fail('unknown-highlight');
   }
-  const note = normalizeNote(markdown);
+  const note = neutralizeDefinitions(normalizeNote(markdown));
   if (note === '') {
     return h.note ? planRemoveNote(analysis, index) : fail('unchanged');
   }

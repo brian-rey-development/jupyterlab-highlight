@@ -1,6 +1,6 @@
 import type { IAnalysis, IHighlight } from '../model';
 import { isColorName, MARKER, openMarker } from '../syntax';
-import { fail, IPlanOptions, PlanResult, succeed } from './result';
+import { fail, IChange, IPlanOptions, PlanResult, succeed } from './result';
 import { IExpectedHighlight, verifyEdit } from './verify';
 
 function recolorEdit(
@@ -21,6 +21,14 @@ function recolorEdit(
   return { edit: { ...h.open, text: open }, expected };
 }
 
+function recolorChange(
+  h: IHighlight,
+  color: string,
+  note: string | null
+): IChange {
+  return { kind: 'recolored', text: h.text, color, note };
+}
+
 /** Change the color of one highlight, leaving its content untouched. */
 export function planRecolor(
   analysis: IAnalysis,
@@ -37,11 +45,6 @@ export function planRecolor(
   if (!verified) {
     return fail('unsafe-markup');
   }
-  const change = {
-    kind: 'recolored' as const,
-    text: h.text,
-    color,
-    note: expected.note
-  };
+  const change = recolorChange(h, color, expected.note);
   return succeed(analysis.source, verified.source, [change]);
 }

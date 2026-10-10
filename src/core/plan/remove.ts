@@ -55,6 +55,19 @@ function removalChange(h: IHighlight): IChange {
   };
 }
 
+function removalEdits(
+  analysis: IAnalysis,
+  targets: readonly IHighlight[]
+): IEdit[] {
+  const notes = targets.flatMap(h => (h.note ? [h.note.identifier] : []));
+  return [
+    ...targets.flatMap(syntaxEdits),
+    ...releasedDefinitions(analysis, notes).map(d =>
+      definitionRemoval(analysis.source, d)
+    )
+  ].sort((a, b) => a.start - b.start);
+}
+
 export function removeHighlights(
   analysis: IAnalysis,
   targets: readonly IHighlight[]
@@ -62,13 +75,7 @@ export function removeHighlights(
   if (targets.length === 0) {
     return fail('no-highlight');
   }
-  const notes = targets.flatMap(h => (h.note ? [h.note.identifier] : []));
-  const edits = [
-    ...targets.flatMap(syntaxEdits),
-    ...releasedDefinitions(analysis, notes).map(d =>
-      definitionRemoval(analysis.source, d)
-    )
-  ].sort((a, b) => a.start - b.start);
+  const edits = removalEdits(analysis, targets);
   const touched = new Set(targets.map(h => h.index));
   const verified = verifyEdit(analysis, edits, touched, []);
   if (!verified) {

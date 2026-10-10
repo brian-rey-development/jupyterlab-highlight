@@ -72,9 +72,11 @@ const MAX_LABEL_LENGTH = 60;
 const DARK_THEME = "body[data-jp-theme-light='false']";
 
 function isPattern(value: unknown): value is Pattern {
-  return (
-    typeof value === 'string' && (PATTERNS as readonly string[]).includes(value)
-  );
+  return PATTERNS.some(pattern => pattern === value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
 function str(record: Record<string, unknown>, key: string): string {
@@ -82,19 +84,19 @@ function str(record: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function toEntry(raw: unknown): IPaletteEntry | null {
-  if (typeof raw !== 'object' || raw === null) {
+/** Validate one raw palette entry, or null when it is unusable. */
+export function toPaletteEntry(raw: unknown): IPaletteEntry | null {
+  if (!isRecord(raw)) {
     return null;
   }
-  const record = raw as Record<string, unknown>;
-  const name = str(record, 'name');
-  const color = str(record, 'color');
-  const darkColor = str(record, 'darkColor') || color;
+  const name = str(raw, 'name');
+  const color = str(raw, 'color');
+  const darkColor = str(raw, 'darkColor') || color;
   if (!isColorName(name) || !parseColor(color) || !parseColor(darkColor)) {
     return null;
   }
-  const label = str(record, 'label').slice(0, MAX_LABEL_LENGTH) || name;
-  const pattern = isPattern(record.pattern) ? record.pattern : 'none';
+  const label = str(raw, 'label').slice(0, MAX_LABEL_LENGTH) || name;
+  const pattern = isPattern(raw.pattern) ? raw.pattern : 'none';
   return { name, label, color, darkColor, pattern };
 }
 
@@ -104,7 +106,7 @@ function toEntry(raw: unknown): IPaletteEntry | null {
  * duplicate names keep their first occurrence.
  */
 export function sanitizePalette(raw: unknown): IPaletteEntry[] {
-  const entries = Array.isArray(raw) ? raw.map(toEntry) : [];
+  const entries = Array.isArray(raw) ? raw.map(toPaletteEntry) : [];
   const seen = new Set<string>();
   const valid = entries.filter((e): e is IPaletteEntry => {
     const fresh = e !== null && !seen.has(e.name);

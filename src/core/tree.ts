@@ -50,19 +50,24 @@ export function isAtom(node: Nodes): boolean {
 }
 
 export function childrenOf(node: Nodes): readonly Nodes[] {
-  return 'children' in node ? (node.children as Nodes[]) : [];
+  return 'children' in node ? node.children : [];
 }
 
 /** Depth first, document order. Return false from `visit` to skip children. */
 export function walk(
-  node: Nodes,
-  visit: (node: Nodes, parent: Nodes | null) => boolean | void,
-  parent: Nodes | null = null
+  root: Nodes,
+  visit: (node: Nodes, parent: Nodes | null) => boolean | void
 ): void {
-  if (visit(node, parent) === false) {
-    return;
-  }
-  for (const child of childrenOf(node)) {
-    walk(child, visit, node);
+  const stack: Array<{ node: Nodes; parent: Nodes | null }> = [
+    { node: root, parent: null }
+  ];
+  for (let item = stack.pop(); item; item = stack.pop()) {
+    if (visit(item.node, item.parent) === false) {
+      continue;
+    }
+    const children = childrenOf(item.node);
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      stack.push({ node: children[i], parent: item.node });
+    }
   }
 }

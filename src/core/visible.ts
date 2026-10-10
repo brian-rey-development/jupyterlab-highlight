@@ -124,27 +124,48 @@ function emitFootnote(
   return false;
 }
 
+interface IFrame {
+  readonly node: Nodes;
+  readonly container: number | null;
+}
+
+function isFootnoteNode(node: Nodes): boolean {
+  return (
+    node.type === 'footnoteReference' || node.type === 'footnoteDefinition'
+  );
+}
+
+/** Emits what `node` itself shows and returns whether to visit its children. */
 function emitNode(
   emitter: IEmitter,
   node: Nodes,
   container: number | null
-): void {
-  const own = emitter.ctx.containers.get(node) ?? container;
+): boolean {
   if (SKIPPED.has(node.type)) {
-    return;
+    return false;
   }
   if (node.type === 'text') {
-    return emitText(emitter, node, own);
+    emitText(emitter, node, container);
+    return false;
   }
   if (node.type === 'inlineCode' || node.type === 'code') {
-    return emitCode(emitter, node, node.type === 'code' ? null : own);
+    emitCode(emitter, node, node.type === 'code' ? null : container);
+    return false;
   }
-  const isFootnote =
-    node.type === 'footnoteReference' || node.type === 'footnoteDefinition';
-  if (isFootnote && emitFootnote(emitter, node, own)) {
-    return;
+  return !(isFootnoteNode(node) && emitFootnote(emitter, node, container));
+}
+
+function emitTree(emitter: IEmitter, root: Nodes): void {
+  const stack: IFrame[] = [{ node: root, container: null }];
+  for (let frame = stack.pop(); frame; frame = stack.pop()) {
+    const own = emitter.ctx.containers.get(frame.node) ?? frame.container;
+    if (emitNode(emitter, frame.node, own)) {
+      const children = childrenOf(frame.node);
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        stack.push({ node: children[i], container: own });
+      }
+    }
   }
-  childrenOf(node).forEach(child => emitNode(emitter, child, own));
 }
 
 /**
@@ -157,20 +178,39 @@ export function visibleTokens(
   root: Nodes
 ): IVisibleToken[] {
   const emitter: IEmitter = { ctx, out: [], lastMath: 0 };
-  emitNode(emitter, root, null);
+  emitTree(emitter, root);
   return emitter.out;
+}
+
+function firstStartingAt(tokens: readonly IVisibleToken[], at: number) {
+  let low = 0;
+  let high = tokens.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (tokens[mid].start < at) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
 }
 
 export function visibleText(
   tokens: readonly IVisibleToken[],
   within: IRange
 ): string {
-  return tokens
-    .filter(
-      t => t.kind === 'char' && t.start >= within.start && t.end <= within.end
-    )
-    .map(t => (t.kind === 'char' ? t.char : ''))
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
+  let text = '';
+  for (
+    let i = firstStartingAt(tokens, within.start);
+    i < tokens.length;
+    i += 1
+  ) {
+    const token = tokens[i];
+    if (token.start >= within.end) {
+      break;
+    }
+    text += token.kind === 'char' && token.end <= within.end ? token.char : '';
+  }
+  return text.replace(/\s+/g, ' ').trim();
 }

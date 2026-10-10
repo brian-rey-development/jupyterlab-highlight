@@ -70,6 +70,12 @@ function escapeStep(source: string, at: number, char: string): IStep | null {
   return { spans: [{ start: at, end: at + 2, literal: false }], next: at + 2 };
 }
 
+function literalStep(source: string, at: number, char: string): IStep | null {
+  return source[at] === char
+    ? { spans: [{ start: at, end: at + 1, literal: true }], next: at + 1 }
+    : null;
+}
+
 function stepAt(
   source: string,
   at: number,
@@ -87,9 +93,7 @@ function stepAt(
   if (escape) {
     return escape;
   }
-  return source[at] === char
-    ? { spans: [{ start: at, end: at + 1, literal: true }], next: at + 1 }
-    : null;
+  return literalStep(source, at, char);
 }
 
 /**

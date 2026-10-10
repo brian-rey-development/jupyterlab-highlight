@@ -2,6 +2,7 @@ export * from './range';
 export * from './syntax';
 export * from './model';
 export { analyze } from './analyze';
+export { MAX_ANALYZE_LENGTH, tryAnalyze } from './safe';
 export { structureSignature } from './signature';
 export { applyEdits, diffText, IEdit } from './diff';
 export {
@@ -14,7 +15,11 @@ export * from './transform';
 export * from './palette';
 export * from './contrast';
 export * from './export';
-export { normalizeNote, serializeDefinition } from './notes';
+export {
+  neutralizeDefinitions,
+  normalizeNote,
+  serializeDefinition
+} from './notes';
 export * from './plan/result';
 export { planHighlight, selectionPieces, wholeRange } from './plan/highlight';
 export { planRemove, planRemoveAt, planDeleteDefinition } from './plan/remove';

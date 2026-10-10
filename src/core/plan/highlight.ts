@@ -35,6 +35,25 @@ export function wholeRange(h: IHighlight): IRange {
   return { start: h.open.start, end: h.close.end };
 }
 
+type VisibleToken = IAnalysis['visible'][number];
+
+function isBlank(token: VisibleToken): boolean {
+  return token.kind === 'char' && WHITESPACE.test(token.char);
+}
+
+function selectedContainer(
+  analysis: IAnalysis,
+  token: VisibleToken,
+  selection: IRange
+): IAnalysis['containers'][number] | null {
+  const container =
+    token.container === null ? null : analysis.containers[token.container];
+  if (!container || container.definition !== null) {
+    return null;
+  }
+  return isBlank(token) || !overlaps(token, selection) ? null : container;
+}
+
 /** Selection split per block and trimmed to visible, non blank text. */
 export function selectionPieces(
   analysis: IAnalysis,
@@ -42,15 +61,8 @@ export function selectionPieces(
 ): IPiece[] {
   const byContainer = new Map<number, IRange>();
   for (const token of analysis.visible) {
-    const blank = token.kind === 'char' && WHITESPACE.test(token.char);
-    const container =
-      token.container === null ? null : analysis.containers[token.container];
-    if (
-      !container ||
-      container.definition !== null ||
-      blank ||
-      !overlaps(token, selection)
-    ) {
+    const container = selectedContainer(analysis, token, selection);
+    if (!container) {
       continue;
     }
     const seen = byContainer.get(container.index);
@@ -237,25 +249,36 @@ function refused(reason: FailureReason): IHighlightPlan {
   return { result: fail(reason), created: [] };
 }
 
+interface IProgress {
+  readonly current: IAnalysis;
+  readonly changes: readonly IChange[];
+  readonly created: readonly number[];
+}
+
+function advance(progress: IProgress, placed: IPlaced): IProgress {
+  const shift = placed.analysis.source.length - progress.current.source.length;
+  return {
+    current: placed.analysis,
+    changes: [...placed.changes, ...progress.changes],
+    created: [placed.start, ...progress.created.map(o => o + shift)]
+  };
+}
+
 function placeAll(
   analysis: IAnalysis,
   pieces: readonly IPiece[],
   color: string,
   options: IPlanOptions
 ): IHighlightPlan {
-  let current = analysis;
-  const changes: IChange[] = [];
-  let created: number[] = [];
+  let progress: IProgress = { current: analysis, changes: [], created: [] };
   for (const piece of [...pieces].reverse()) {
-    const placed = placePiece(current, piece, color, options);
+    const placed = placePiece(progress.current, piece, color, options);
     if (typeof placed === 'string') {
       return refused(placed);
     }
-    const shift = placed.analysis.source.length - current.source.length;
-    created = [placed.start, ...created.map(offset => offset + shift)];
-    changes.unshift(...placed.changes);
-    current = placed.analysis;
+    progress = advance(progress, placed);
   }
+  const { current, changes, created } = progress;
   return { result: succeed(analysis.source, current.source, changes), created };
 }
 

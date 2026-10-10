@@ -3,6 +3,7 @@ import { noteReference } from './syntax';
 const CONTINUATION_INDENT = '    ';
 const DEFINITION_HEAD = /^\[\^[^\]]*\]:[ \t]?/;
 const LINE_BREAK = /\r\n|\r|\n/;
+const DEFINITION_LIKE = /^([ \t>*+-]*)\[(?=\^[^\]\n]*\]:)/gm;
 const LEADING_INDENT = /^(?: {1,4}|\t)/;
 
 /**
@@ -21,6 +22,14 @@ export function normalizeNote(markdown: string): string {
     lines[0] = lines[0].trimStart();
   }
   return lines.join('\n');
+}
+
+/**
+ * Escape lines that would parse as a footnote definition, so a note body
+ * can never add a definition of its own.
+ */
+export function neutralizeDefinitions(markdown: string): string {
+  return markdown.replace(DEFINITION_LIKE, '$1\\[');
 }
 
 export function serializeDefinition(label: string, markdown: string): string {

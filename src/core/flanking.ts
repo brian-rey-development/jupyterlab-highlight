@@ -124,24 +124,35 @@ function runEnd(
   return end;
 }
 
-function collectRuns(analysis: IAnalysis): IRun[] {
-  const { source } = analysis;
-  const atoms = analysis.atoms.filter(a => a.end > a.start);
+function buildRun(
+  source: string,
+  scopes: readonly IRange[],
+  at: number,
+  end: number
+): IRun {
+  return {
+    char: source[at],
+    length: end - at,
+    scope: scopeOf(scopes, at),
+    before: classify(codePointBefore(source, at)),
+    after: classify(codePointAt(source, end))
+  };
+}
+
+function scopesIn(tree: Nodes): IRange[] {
   const scopes: IRange[] = [];
-  collectScopes(analysis.tree, scopes);
+  collectScopes(tree, scopes);
+  return scopes;
+}
+
+function collectRuns(analysis: IAnalysis): IRun[] {
+  const atoms = analysis.atoms.filter(a => a.end > a.start);
+  const scopes = scopesIn(analysis.tree);
   const runs: IRun[] = [];
-  for (let at = 0; at < source.length; at += 1) {
+  for (let at = 0; at < analysis.source.length; at += 1) {
     if (isRunChar(analysis, at, atoms)) {
       const end = runEnd(analysis, at, atoms);
-      const before = classify(codePointBefore(source, at));
-      const after = classify(codePointAt(source, end));
-      runs.push({
-        char: source[at],
-        length: end - at,
-        scope: scopeOf(scopes, at),
-        before,
-        after
-      });
+      runs.push(buildRun(analysis.source, scopes, at, end));
       at = end - 1;
     }
   }
@@ -230,6 +241,25 @@ function matchPair(
   return position;
 }
 
+function bottomKey(closer: IDelimiter): string {
+  return `${closer.char}${closer.opens}${closer.length % RULE_OF_THREE}`;
+}
+
+/** Records that no opener exists below `at`; returns where to continue. */
+function dismissCloser(
+  stack: IDelimiter[],
+  at: number,
+  bottoms: Map<string, IDelimiter | undefined>,
+  key: string
+): number {
+  bottoms.set(key, stack[at - 1]);
+  if (stack[at].opens) {
+    return at + 1;
+  }
+  stack.splice(at, 1);
+  return at;
+}
+
 /** CommonMark's "process emphasis" over one scope, as matched pairs. */
 function processEmphasis(stack: IDelimiter[]): string[] {
   const pairs: string[] = [];
@@ -241,18 +271,12 @@ function processEmphasis(stack: IDelimiter[]): string[] {
       at += 1;
       continue;
     }
-    const key = `${closer.char}${closer.opens}${closer.length % RULE_OF_THREE}`;
+    const key = bottomKey(closer);
     const opener = findOpener(stack, at, bottoms.get(key));
-    if (opener >= 0) {
-      at = matchPair(stack, opener, at, pairs);
-      continue;
-    }
-    bottoms.set(key, stack[at - 1]);
-    if (closer.opens) {
-      at += 1;
-    } else {
-      stack.splice(at, 1);
-    }
+    at =
+      opener >= 0
+        ? matchPair(stack, opener, at, pairs)
+        : dismissCloser(stack, at, bottoms, key);
   }
   return pairs;
 }

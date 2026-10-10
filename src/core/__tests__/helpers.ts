@@ -26,6 +26,14 @@ export type Renderer = (markdown: string) => string;
  */
 const HEADING_ID = /(<h[1-6]) id="[^"]*"/g;
 
+function parseSync(parser: Marked, text: string): string {
+  const html = parser.parse(text, { async: false });
+  if (typeof html !== 'string') {
+    throw new Error('marked returned a promise for a synchronous parse');
+  }
+  return html;
+}
+
 /** Markdown to HTML the way JupyterLab does it (math out, marked, math back). */
 function pipeline(parse: (text: string) => string): Renderer {
   return markdown => {
@@ -37,7 +45,7 @@ function pipeline(parse: (text: string) => string): Renderer {
 export const RENDERERS: ReadonlyArray<[string, Renderer]> = [
   [
     'marked 17 (JupyterLab 4.6)',
-    pipeline(text => markedLatest.parse(text, { async: false }) as string)
+    pipeline(text => parseSync(markedLatest, text))
   ],
   [
     'marked 4 (JupyterLab 4.0)',

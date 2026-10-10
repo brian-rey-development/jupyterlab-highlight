@@ -1,5 +1,10 @@
 import { analyze } from '../analyze';
-import { mayContainSyntax, renderSource } from '../transform';
+import { applyEdits } from '../diff';
+import {
+  mayContainSyntax,
+  renderSource,
+  stripHighlightTags
+} from '../transform';
 import { frontMatterLength, renderedOffset } from '../frontmatter';
 import { RENDERERS } from './helpers';
 
@@ -56,5 +61,40 @@ describe('front matter', () => {
     expect(renderedOffset(text, '# Body\n')).toBe(17);
     expect(renderedOffset('# Body\n', '# Body\n')).toBe(0);
     expect(renderedOffset('# Changed\n', '# Body\n')).toBeNull();
+  });
+});
+
+describe('stripHighlightTags', () => {
+  const PLAIN_SAMPLES = [
+    'a ==b== ==pink:c==',
+    '**==bold== and _==nested==_** text',
+    '`==a==` and ==b== in [a link](http://x)\n\n> ==quoted==\n'
+  ];
+  const NOTED_SAMPLES = [
+    '==a==[^n] ==b==\n\n[^n]: note\n',
+    '==a==[^gone]',
+    'text\n\n[^hl-1]: lost\n'
+  ];
+
+  it.each(PLAIN_SAMPLES)('equals the source without markers for %j', source => {
+    const analysis = analyze(source);
+    const markers = analysis.highlights.flatMap(h => [
+      { ...h.open, text: '' },
+      { ...h.close, text: '' }
+    ]);
+    expect(stripHighlightTags(renderSource(analysis))).toBe(
+      applyEdits(source, markers)
+    );
+  });
+
+  it.each(NOTED_SAMPLES)('leaves no mark tags for %j', source => {
+    const stripped = stripHighlightTags(render(source));
+    expect(stripped).not.toContain('<mark');
+    expect(stripped).not.toContain('</mark>');
+  });
+
+  it('keeps tags that renderSource does not emit', () => {
+    const html = '<mark data-x="1">keep <span class="a">b</span>';
+    expect(stripHighlightTags(html)).toBe(html);
   });
 });

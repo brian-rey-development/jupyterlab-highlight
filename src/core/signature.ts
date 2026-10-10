@@ -30,28 +30,61 @@ function isHiddenSyntax(analysis: IAnalysis, node: Nodes): boolean {
   );
 }
 
-function serializeChildren(analysis: IAnalysis, node: Nodes): string[] {
-  const parts: string[] = [];
-  for (const child of childrenOf(node)) {
-    if (isHiddenSyntax(analysis, child)) {
-      continue;
-    }
-    const text = child.type === 'text' ? visibleValue(analysis, child) : null;
-    const last = parts.length - 1;
-    if (text !== null && last >= 0 && parts[last].startsWith('"')) {
-      parts[last] = JSON.stringify(JSON.parse(parts[last]) + text);
-    } else if (text !== null) {
-      parts.push(JSON.stringify(text));
-    } else {
-      parts.push(serialize(analysis, child));
-    }
-  }
-  return parts.filter(part => part !== '""');
+interface IFrame {
+  readonly node: Nodes;
+  readonly children: readonly Nodes[];
+  readonly parts: string[];
+  next: number;
 }
 
-function serialize(analysis: IAnalysis, node: Nodes): string {
-  const children = serializeChildren(analysis, node);
-  return `${node.type}${properties(node)}[${children.join(',')}]`;
+function openFrame(node: Nodes): IFrame {
+  return { node, children: childrenOf(node), parts: [], next: 0 };
+}
+
+function appendText(parts: string[], text: string): void {
+  const last = parts.length - 1;
+  if (last >= 0 && parts[last].startsWith('"')) {
+    parts[last] = JSON.stringify(JSON.parse(parts[last]) + text);
+  } else {
+    parts.push(JSON.stringify(text));
+  }
+}
+
+/** Consumes children until one needs its own frame, and returns it. */
+function nextNested(analysis: IAnalysis, frame: IFrame): Nodes | null {
+  while (frame.next < frame.children.length) {
+    const child = frame.children[frame.next];
+    frame.next += 1;
+    if (child.type === 'text') {
+      appendText(frame.parts, visibleValue(analysis, child));
+    } else if (!isHiddenSyntax(analysis, child)) {
+      return child;
+    }
+  }
+  return null;
+}
+
+function close(frame: IFrame): string {
+  const parts = frame.parts.filter(part => part !== '""');
+  return `${frame.node.type}${properties(frame.node)}[${parts.join(',')}]`;
+}
+
+function serialize(analysis: IAnalysis, root: Nodes): string {
+  const stack = [openFrame(root)];
+  for (;;) {
+    const top = stack[stack.length - 1];
+    const nested = nextNested(analysis, top);
+    if (nested) {
+      stack.push(openFrame(nested));
+      continue;
+    }
+    stack.pop();
+    const done = close(top);
+    if (stack.length === 0) {
+      return done;
+    }
+    stack[stack.length - 1].parts.push(done);
+  }
 }
 
 /**
