@@ -1,14 +1,19 @@
+import { DisposableSet, IDisposable } from '@lumino/disposable';
 import type { TranslationBundle } from '@jupyterlab/translation';
-import {
-  DisposableDelegate,
-  DisposableSet,
-  IDisposable
-} from '@lumino/disposable';
-import type { IPaletteEntry } from '../core';
 import type { HighlightActions } from './actions';
-import { boxOf, firstBox, IBox } from './dom';
 import { attachFloating } from './floating';
-import { MarkRefocus } from './interactions';
+import { floatingLayer } from './floating-layer';
+import { boxOf, firstBox, IBox } from './geometry';
+import { MarkRefocus } from './mark-refocus';
+import { neighbourAddresses } from './marks';
+import {
+  cancelEditing,
+  IOpenPopover,
+  IShowOptions,
+  leaveEditing,
+  runBusy
+} from './popover-flow';
+import { watchOutside } from './popover-outside';
 import {
   activeElement,
   failureOf,
@@ -21,30 +26,17 @@ import {
 import { IViewOptions, PopoverView } from './popover-view';
 import type { RenderedHosts } from './renderer';
 import { capture, ICapture } from './selection';
-import type { IHighlightSettings } from './settings';
 import type { IDocumentAdapter } from './sources';
+import {
+  REFOCUS_AFTER_REMOVE_OFFSETS,
+  REFOCUS_SAME_OFFSETS
+} from './ui-constants';
+import type { IPaletteSource, ISettingsSource } from './ui-deps';
 
-export interface IPopoverDeps {
-  actions: HighlightActions;
-  hosts: RenderedHosts;
-  trans: TranslationBundle;
-  settings(): IHighlightSettings;
-  palette(): readonly IPaletteEntry[];
-}
-
-interface IShowOptions {
-  readonly color: string;
-  readonly note: string;
-  readonly anchor: () => IBox | null;
-  readonly restore: HTMLElement | null;
-}
-
-interface IOpenPopover {
-  readonly session: Session;
-  readonly view: PopoverView;
-  readonly restore: HTMLElement | null;
-  readonly cleanup: IDisposable;
-  busy: boolean;
+export interface IPopoverDeps extends IPaletteSource, ISettingsSource {
+  readonly actions: HighlightActions;
+  readonly hosts: RenderedHosts;
+  readonly trans: TranslationBundle;
 }
 
 /**
@@ -67,15 +59,14 @@ export class NotePopover implements IDisposable {
   openMark(adapter: IDocumentAdapter, mark: HTMLElement): void {
     const found = capture(adapter, this._deps.hosts, null, mark);
     const [segment] = found?.segments ?? [];
-    if (found && !segment) {
-      this._deps.actions.notify(found.failure ?? 'not-rendered');
-    }
     const session = segment && markSession(adapter, segment, this._color());
-    if (session) {
-      const { color, note } = session;
-      const anchor = (): IBox | null => firstBox(mark);
-      this._show(session, { color, note, anchor, restore: mark });
+    if (!session) {
+      this._deps.actions.notify(found?.failure ?? 'not-rendered');
+      return;
     }
+    const { color, note } = session;
+    const anchor = (): IBox | null => firstBox(mark);
+    this._show(session, { color, note, anchor, restore: mark });
   }
 
   openPending(found: ICapture): void {
@@ -133,8 +124,7 @@ export class NotePopover implements IDisposable {
       session,
       view,
       restore: options.restore,
-      cleanup: this._attach(view, options.anchor),
-      busy: false
+      cleanup: this._attach(view, options.anchor)
     };
     this._current = open;
     view.focus();
@@ -154,7 +144,7 @@ export class NotePopover implements IDisposable {
       handlers: {
         save: () => void this._save(open()),
         remove: () => void this._remove(open()),
-        cancel: () => this._cancel(open()),
+        cancel: () => cancelEditing(open().view, () => this.close(true)),
         pick: pick => open().view.setColor(pick)
       }
     };
@@ -167,63 +157,24 @@ export class NotePopover implements IDisposable {
         this.close();
       }
     };
+    cleanup.add(floatingLayer.enterEditor());
     cleanup.add(attachFloating(view.root, anchor, lost));
     cleanup.add(view);
-    cleanup.add(this._watchOutside(view));
-    return cleanup;
-  }
-
-  private _watchOutside(view: PopoverView): IDisposable {
-    const leave = (target: EventTarget | null): void => {
-      const outside = target instanceof Node && !view.root.contains(target);
-      const open = this._current;
-      if (outside && open?.view === view && !open.busy) {
-        this._leave(open);
-      }
-    };
-    const onPointerDown = (event: PointerEvent): void => leave(event.target);
-    const onFocusOut = (event: FocusEvent): void => leave(event.relatedTarget);
-    document.addEventListener('pointerdown', onPointerDown, true);
-    view.root.addEventListener('focusout', onFocusOut);
-    return new DisposableDelegate(() =>
-      document.removeEventListener('pointerdown', onPointerDown, true)
+    cleanup.add(
+      watchOutside(view.root, byPointer => {
+        if (this._current?.view === view) {
+          leaveEditing(view, byPointer, () => this.close());
+        }
+      })
     );
-  }
-
-  private _leave(open: IOpenPopover): void {
-    if (open.view.isDirty) {
-      open.view.attention();
-    } else {
-      this.close();
-    }
-  }
-
-  private _cancel(open: IOpenPopover): void {
-    const { view } = open;
-    if (view.isAskingDiscard) {
-      view.keepEditing();
-    } else if (view.isDirty) {
-      view.askDiscard(() => this.close(true));
-    } else {
-      this.close(true);
-    }
+    return cleanup;
   }
 
   private async _guarded(
     open: IOpenPopover,
     task: () => Promise<boolean>
   ): Promise<boolean> {
-    if (open.busy) {
-      return false;
-    }
-    open.busy = true;
-    open.view.setBusy(true);
-    try {
-      return (await task()) && this._current === open;
-    } finally {
-      open.busy = false;
-      open.view.setBusy(false);
-    }
+    return (await runBusy(open.view, task)) && this._current === open;
   }
 
   private async _save(open: IOpenPopover): Promise<void> {
@@ -232,7 +183,7 @@ export class NotePopover implements IDisposable {
       saveSession(this._deps.actions, session, view);
     if (await this._guarded(open, task)) {
       this.close(true);
-      this._refocusMark(session, [0]);
+      this._refocusMark(session, REFOCUS_SAME_OFFSETS);
     }
   }
 
@@ -246,23 +197,16 @@ export class NotePopover implements IDisposable {
       this._deps.actions.removeAt(adapter, segment, index);
     if (await this._guarded(open, task)) {
       this.close();
-      this._refocusMark(session, [0, -1]);
+      this._refocusMark(session, REFOCUS_AFTER_REMOVE_OFFSETS);
     }
   }
 
   private _refocusMark(session: Session, offsets: readonly number[]): void {
-    if (session.kind !== 'mark') {
-      return;
+    if (session.kind === 'mark') {
+      const { adapter, segment, index } = session;
+      const address = neighbourAddresses(segment.source.index, index, offsets);
+      this._refocus?.dispose();
+      this._refocus = new MarkRefocus(adapter, this._deps.hosts, address);
     }
-    const sourceIndex = session.segment.source.index;
-    const addresses = offsets
-      .map(offset => ({ sourceIndex, index: session.index + offset }))
-      .filter(address => address.index >= 0);
-    this._refocus?.dispose();
-    this._refocus = new MarkRefocus(
-      session.adapter,
-      this._deps.hosts,
-      addresses
-    );
   }
 }

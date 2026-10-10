@@ -5,7 +5,7 @@ import { ButtonRow, IButtonSpec, NoteEditor } from './panel-controls';
 import type { IOrphanRow, IRow } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
 import { jumpTo } from './panel-navigation';
-import { deleteOrphan, removeRow, saveNote } from './panel-operations';
+import { deleteOrphan } from './panel-operations';
 import type { IDocumentAdapter } from './sources';
 
 interface IRowProps {
@@ -45,8 +45,12 @@ function RowTitle(props: IRowProps & { meta: string }): React.ReactElement {
   );
 }
 
+interface IRowActionProps extends IRowProps {
+  readonly meta: string;
+}
+
 function editSpec(
-  { deps, row }: IRowProps,
+  { deps, row, meta }: IRowActionProps,
   edit: Pick<IButtonSpec, 'buttonRef' | 'onClick'>
 ): IButtonSpec {
   const { trans } = deps;
@@ -56,23 +60,24 @@ function editSpec(
     id: 'edit',
     label: adding ? trans.__('Add note') : trans.__('Edit note'),
     name: adding
-      ? trans.__('Add note to %1', text)
-      : trans.__('Edit note on %1', text),
+      ? trans.__('Add note to %1, %2', text, meta)
+      : trans.__('Edit note on %1, %2', text, meta),
     ...edit
   };
 }
 
-function removeSpec(props: IRowProps): IButtonSpec {
-  const { deps, adapter, row, onRemoved } = props;
+function removeSpec(props: IRowActionProps): IButtonSpec {
+  const { deps, adapter, row, meta, onRemoved } = props;
   const remove = async (): Promise<void> => {
-    if (await removeRow(deps, adapter, row)) {
+    const { segment, info } = row;
+    if (await deps.actions.removeAt(adapter, segment, info.index)) {
       onRemoved();
     }
   };
   return {
     id: 'remove',
     label: deps.trans.__('Remove highlight'),
-    name: deps.trans.__('Remove highlight %1', row.info.text),
+    name: deps.trans.__('Remove highlight %1, %2', row.info.text, meta),
     onClick: () => void remove()
   };
 }
@@ -89,23 +94,38 @@ function useRestoreFocus(editing: boolean) {
   return ref;
 }
 
-function RowNote(props: IRowProps): React.ReactElement {
-  const [editing, setEditing] = useState(false);
-  const editRef = useRestoreFocus(editing);
-  const { deps, adapter, row } = props;
-  const edit = { buttonRef: editRef, onClick: () => setEditing(true) };
-  const buttons = [editSpec(props, edit), removeSpec(props)];
-  return editing ? (
+function EditingNote(
+  props: IRowProps & { frozen: IRow; onClose(): void }
+): React.ReactElement {
+  const { deps, adapter, frozen, onClose } = props;
+  const { segment, info } = frozen;
+  return (
     <NoteEditor
       trans={deps.trans}
-      initial={row.info.note ?? ''}
-      onSave={note => saveNote(deps, adapter, row, note)}
-      onClose={() => setEditing(false)}
+      initial={info.note ?? ''}
+      onSave={note => deps.actions.setNote(adapter, segment, info.index, note)}
+      onClose={onClose}
     />
-  ) : (
+  );
+}
+
+function RowNote(props: IRowActionProps): React.ReactElement {
+  const [editing, setEditing] = useState<IRow | null>(null);
+  const editRef = useRestoreFocus(editing !== null);
+  if (editing) {
+    return (
+      <EditingNote
+        {...props}
+        frozen={editing}
+        onClose={() => setEditing(null)}
+      />
+    );
+  }
+  const edit = { buttonRef: editRef, onClick: () => setEditing(props.row) };
+  return (
     <>
-      <p className={Classes.panelNote}>{row.info.note ?? ''}</p>
-      <ButtonRow buttons={buttons} />
+      <p className={Classes.panelNote}>{props.row.info.note ?? ''}</p>
+      <ButtonRow buttons={[editSpec(props, edit), removeSpec(props)]} />
     </>
   );
 }
@@ -116,7 +136,7 @@ function HighlightRow(props: IRowProps): React.ReactElement {
     <li className={Classes.panelItem}>
       <RowTitle {...props} meta={meta} />
       <span className={Classes.panelMeta}>{meta}</span>
-      <RowNote {...props} />
+      <RowNote {...props} meta={meta} />
     </li>
   );
 }

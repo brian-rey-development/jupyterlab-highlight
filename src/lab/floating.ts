@@ -1,5 +1,5 @@
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
-import { IBox, isInViewport, positionNear } from './dom';
+import { IBox, isInViewport, positionNear } from './geometry';
 
 function placeNear(element: HTMLElement, anchor: () => IBox | null): boolean {
   const box = anchor();
@@ -27,11 +27,6 @@ function follow(
   });
 }
 
-/**
- * Put a fixed positioned element in the page and keep it next to its
- * anchor while the page scrolls or resizes. `onLost` runs when the anchor
- * is gone or has left the viewport. Disposing removes the element.
- */
 export function attachFloating(
   element: HTMLElement,
   anchor: () => IBox | null,

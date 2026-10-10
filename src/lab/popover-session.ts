@@ -3,7 +3,7 @@ import type { HighlightActions } from './actions';
 import { noteOf } from './listing';
 import type { Problem } from './messages';
 import type { PopoverView } from './popover-view';
-import { ICapture, ISegment, textSegment } from './selection';
+import type { ICapture, ISegment } from './selection';
 import type { IDocumentAdapter } from './sources';
 
 export interface IMarkSession {
@@ -71,30 +71,43 @@ export function selectionRange(): Range | null {
     : null;
 }
 
-async function saveMark(
-  actions: HighlightActions,
+type SaveActions = Pick<
+  HighlightActions,
+  'recolor' | 'setNote' | 'recolorWithNote' | 'highlightWithNote'
+>;
+type SaveView = Pick<PopoverView, 'color' | 'note'>;
+
+function saveRecolor(
+  actions: SaveActions,
+  { adapter, segment, index }: IMarkSession,
+  view: SaveView,
+  renoted: boolean
+): Promise<boolean> {
+  if (renoted) {
+    const { color, note } = view;
+    return actions.recolorWithNote(adapter, segment, index, color, note);
+  }
+  return actions.recolor(adapter, segment, index, view.color);
+}
+
+function saveMark(
+  actions: SaveActions,
   session: IMarkSession,
-  view: PopoverView
+  view: SaveView
 ): Promise<boolean> {
   const { adapter, segment, index } = session;
-  const recolored = view.color !== session.color;
-  if (
-    recolored &&
-    !(await actions.recolor(adapter, segment, index, view.color))
-  ) {
-    return false;
+  const renoted = view.note.trim() !== session.note.trim();
+  if (view.color !== session.color) {
+    return saveRecolor(actions, session, view, renoted);
   }
-  if (view.note.trim() === session.note.trim()) {
-    return true;
-  }
-  const current = recolored ? textSegment(segment.source) : segment;
-  return actions.setNote(adapter, current, index, view.note);
+  const noop = Promise.resolve(true);
+  return renoted ? actions.setNote(adapter, segment, index, view.note) : noop;
 }
 
 export function saveSession(
-  actions: HighlightActions,
+  actions: SaveActions,
   session: Session,
-  view: PopoverView
+  view: SaveView
 ): Promise<boolean> {
   if (session.kind === 'mark') {
     return saveMark(actions, session, view);

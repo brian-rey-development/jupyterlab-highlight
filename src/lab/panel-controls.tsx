@@ -1,10 +1,11 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Classes, NOTE_FIELD_ROWS } from './constants';
-import { keyIntent } from './dom';
+import { keyIntent } from './keys';
+import type { ButtonId } from './ui-constants';
 
 export interface IButtonSpec {
-  readonly id: string;
+  readonly id: ButtonId;
   readonly label: string;
   readonly name?: string;
   readonly disabled?: boolean;
@@ -70,19 +71,73 @@ interface IEditorProps {
   onClose(): void;
 }
 
-function useConfirmedCancel(dirty: boolean, onClose: () => void) {
+interface IFocusTargets {
+  readonly field: React.RefObject<HTMLTextAreaElement>;
+  readonly keep: React.RefObject<HTMLButtonElement>;
+}
+
+function useConfirmFocus(confirming: boolean): IFocusTargets {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (confirming) {
+      keep.current?.focus();
+    } else if (wasConfirming.current) {
+      field.current?.focus();
+    }
+    wasConfirming.current = confirming;
+  }, [confirming]);
+  return { field, keep };
+}
+
+function useSave(draft: string, { onSave, onClose }: IEditorProps) {
+  const [saving, setSaving] = useState(false);
+  const save = async (): Promise<void> => {
+    if (saving) {
+      return;
+    }
+    setSaving(true);
+    const saved = await onSave(draft);
+    setSaving(false);
+    if (saved) {
+      onClose();
+    }
+  };
+  return { saving, save };
+}
+
+function useCancel(props: IEditorProps, draft: string, saving: boolean) {
   const [confirming, setConfirming] = useState(false);
   const cancel = (): void => {
-    if (dirty && !confirming) {
-      setConfirming(true);
+    if (saving) {
+      return;
+    }
+    if (confirming) {
+      setConfirming(false);
+    } else if (draft === props.initial) {
+      props.onClose();
     } else {
-      onClose();
+      setConfirming(true);
     }
   };
   return { confirming, setConfirming, cancel };
 }
 
-function keyHandler(cancel: () => void, save: () => void) {
+function useNoteDraft(props: IEditorProps) {
+  const [draft, setDraft] = useState(props.initial);
+  const { saving, save } = useSave(draft, props);
+  const leave = useCancel(props, draft, saving);
+  const edit = (value: string): void => {
+    setDraft(value);
+    leave.setConfirming(false);
+  };
+  return { draft, edit, saving, save, ...leave };
+}
+
+type NoteDraft = ReturnType<typeof useNoteDraft>;
+
+function onEditorKey(state: NoteDraft) {
   return (event: React.KeyboardEvent): void => {
     const intent = keyIntent(event);
     if (intent === null) {
@@ -90,38 +145,52 @@ function keyHandler(cancel: () => void, save: () => void) {
     }
     event.preventDefault();
     event.stopPropagation();
-    (intent === 'cancel' ? cancel : save)();
+    if (intent === 'cancel') {
+      state.cancel();
+    } else if (!state.confirming) {
+      void state.save();
+    }
   };
 }
 
-function useNoteDraft({ initial, onSave, onClose }: IEditorProps) {
-  const [draft, setDraft] = useState(initial);
-  const leave = useConfirmedCancel(draft !== initial, onClose);
-  const save = async (): Promise<void> => {
-    if (await onSave(draft)) {
-      onClose();
+function confirmButtons(
+  { trans, onClose }: IEditorProps,
+  state: NoteDraft,
+  keep: React.RefObject<HTMLButtonElement>
+): IButtonSpec[] {
+  return [
+    {
+      id: 'keep',
+      label: trans.__('Keep editing'),
+      buttonRef: keep,
+      onClick: () => state.setConfirming(false)
+    },
+    {
+      id: 'discard',
+      label: trans.__('Discard'),
+      disabled: state.saving,
+      onClick: onClose
     }
-  };
-  const onKeyDown = keyHandler(leave.cancel, () => void save());
-  return { draft, setDraft, save, onKeyDown, ...leave };
+  ];
+}
+
+function editButtons({ trans }: IEditorProps, state: NoteDraft): IButtonSpec[] {
+  const disabled = state.saving;
+  const save = () => void state.save();
+  return [
+    { id: 'save', label: trans.__('Save'), disabled, onClick: save },
+    { id: 'cancel', label: trans.__('Cancel'), disabled, onClick: state.cancel }
+  ];
 }
 
 function editorButtons(
-  { trans, onClose }: IEditorProps,
-  state: ReturnType<typeof useNoteDraft>
+  props: IEditorProps,
+  state: NoteDraft,
+  keep: React.RefObject<HTMLButtonElement>
 ): IButtonSpec[] {
-  if (state.confirming) {
-    const keep = () => state.setConfirming(false);
-    return [
-      { id: 'keep', label: trans.__('Keep editing'), onClick: keep },
-      { id: 'discard', label: trans.__('Discard'), onClick: onClose }
-    ];
-  }
-  const save = () => void state.save();
-  return [
-    { id: 'save', label: trans.__('Save'), onClick: save },
-    { id: 'cancel', label: trans.__('Cancel'), onClick: state.cancel }
-  ];
+  return state.confirming
+    ? confirmButtons(props, state, keep)
+    : editButtons(props, state);
 }
 
 function DiscardNotice({
@@ -139,17 +208,19 @@ function DiscardNotice({
 export function NoteEditor(props: IEditorProps): React.ReactElement {
   const { trans } = props;
   const state = useNoteDraft(props);
+  const { field, keep } = useConfirmFocus(state.confirming);
   return (
-    <div className={Classes.panelEditor} onKeyDown={state.onKeyDown}>
+    <div className={Classes.panelEditor} onKeyDown={onEditorKey(state)}>
       <textarea
+        ref={field}
         autoFocus
         rows={NOTE_FIELD_ROWS}
         value={state.draft}
         aria-label={trans.__('Note')}
-        onChange={event => state.setDraft(event.target.value)}
+        onChange={event => state.edit(event.target.value)}
       />
       {state.confirming && <DiscardNotice trans={trans} />}
-      <ButtonRow buttons={editorButtons(props, state)} />
+      <ButtonRow buttons={editorButtons(props, state, keep)} />
     </div>
   );
 }

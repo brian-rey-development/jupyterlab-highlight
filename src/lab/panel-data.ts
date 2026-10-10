@@ -1,11 +1,10 @@
-import { frontMatterLength, tryAnalyze } from '../core';
 import type { IHighlight } from '../core';
 import type { IHighlightInfo } from '../tokens';
 import { highlightInfo } from './listing';
-import type { ISegment } from './selection';
+import type { RenderedHosts } from './renderer';
+import { ISegment, segmentOrNull } from './selection';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
-/** A listed highlight with the snapshot of the source it was read from. */
 export interface IRow {
   readonly key: string;
   readonly info: IHighlightInfo;
@@ -24,7 +23,6 @@ export interface IPanelData {
   readonly adapter: IDocumentAdapter | null;
   readonly rows: readonly IRow[];
   readonly orphans: readonly IOrphanRow[];
-  /** Sources that were too large or too deeply nested to analyze. */
   readonly skipped: number;
 }
 
@@ -35,17 +33,11 @@ export const EMPTY_DATA: IPanelData = {
   skipped: 0
 };
 
-function analyzeSource(source: IMarkdownSource, text: string): ISegment | null {
-  const offset = source.isCell ? 0 : frontMatterLength(text);
-  const analysis = tryAnalyze(text.slice(offset));
-  return analysis
-    ? { source, text, offset, analysis, range: null, touched: [] }
-    : null;
-}
-
 /** One analysis per source, reused while the source text is unchanged. */
 export class SegmentCache {
   private readonly _entries = new Map<number, ISegment>();
+
+  constructor(private readonly _hosts: RenderedHosts) {}
 
   segmentOf(source: IMarkdownSource): ISegment | null {
     const text = source.text();
@@ -53,7 +45,7 @@ export class SegmentCache {
     if (cached?.text === text) {
       return { ...cached, source };
     }
-    const segment = analyzeSource(source, text);
+    const segment = segmentOrNull(source, this._hosts);
     if (segment) {
       this._entries.set(source.index, segment);
     } else {
@@ -73,8 +65,10 @@ function rowOf(
   highlight: IHighlight,
   defaultColor: string
 ): IRow {
+  // The ordinal survives edits above the highlight, an offset would remount
+  // the row and drop a draft note.
   return {
-    key: `${segment.source.index}:${highlight.open.start}`,
+    key: `${segment.source.index}:${highlight.index}`,
     info: highlightInfo(path, segment, highlight, defaultColor),
     segment
   };

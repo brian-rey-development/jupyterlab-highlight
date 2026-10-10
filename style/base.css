@@ -386,6 +386,10 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
 }
 
 @media (forced-colors: active) {
+  .jp-hl-flash {
+    outline: 2px solid Highlight;
+  }
+
   .jp-hl {
     background-color: Mark;
     color: MarkText;

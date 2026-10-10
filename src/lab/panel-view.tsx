@@ -7,6 +7,7 @@ import type { IPanelData, IRow } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
 import { HighlightList, Orphans } from './panel-rows';
 import type { IDocumentAdapter } from './sources';
+import type { ButtonId } from './ui-constants';
 
 interface IViewProps {
   readonly deps: IPanelDeps;
@@ -56,7 +57,7 @@ function FilterChips(props: IChipsProps): React.ReactElement {
 }
 
 function exportSpec(
-  id: string,
+  id: ButtonId,
   label: string,
   { adapter, rows }: IPanelData,
   task: (adapter: IDocumentAdapter) => Promise<void>

@@ -1,7 +1,7 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
 import { COLOR_CLASS_PREFIX, IPaletteEntry } from '../core';
 import { Classes, KEYS } from './constants';
-import { create } from './dom';
+import { create } from './ui';
 
 const STEP_BY_KEY: Readonly<Record<string, number>> = {
   [KEYS.arrowRight]: 1,
@@ -37,7 +37,6 @@ function neighbour(
   return names[(at + step + names.length) % names.length];
 }
 
-/** A radio group of palette colors with arrow key navigation. */
 export class SwatchGroup {
   readonly element: HTMLElement;
   private readonly _buttons: ReadonlyMap<string, HTMLButtonElement>;
@@ -64,9 +63,11 @@ export class SwatchGroup {
 
   select(color: string): void {
     this._current = color;
+    const [first] = this._buttons.keys();
+    const stop = this._buttons.has(color) ? color : first;
     this._buttons.forEach((button, name) => {
       button.setAttribute('aria-checked', String(name === color));
-      button.tabIndex = name === color ? 0 : -1;
+      button.tabIndex = name === stop ? 0 : -1;
     });
   }
 

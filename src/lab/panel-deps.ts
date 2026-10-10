@@ -4,14 +4,12 @@ import type { IPaletteEntry } from '../core';
 import type { HighlightActions } from './actions';
 import type { IExporter } from './export';
 import type { RenderedHosts } from './renderer';
-import type { IHighlightSettings } from './settings';
+import type { IPaletteSource, ISettingsSource } from './ui-deps';
 
-export interface IPanelDeps {
-  actions: HighlightActions;
-  hosts: RenderedHosts;
-  trans: TranslationBundle;
-  settings(): IHighlightSettings;
-  palette(): readonly IPaletteEntry[];
-  paletteChanged: ISignal<unknown, readonly IPaletteEntry[]>;
-  exporter: IExporter;
+export interface IPanelDeps extends IPaletteSource, ISettingsSource {
+  readonly actions: HighlightActions;
+  readonly hosts: RenderedHosts;
+  readonly trans: TranslationBundle;
+  readonly paletteChanged: ISignal<unknown, readonly IPaletteEntry[]>;
+  readonly exporter: IExporter;
 }

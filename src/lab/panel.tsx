@@ -2,29 +2,29 @@ import { editIcon, ReactWidget } from '@jupyterlab/ui-components';
 import { Signal } from '@lumino/signaling';
 import React from 'react';
 import { Classes, PANEL_ID, PANEL_REFRESH_MS } from './constants';
-import { Timer } from './dom';
 import { collect, EMPTY_DATA, IPanelData, SegmentCache } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
 import { PanelView } from './panel-view';
 import type { IDocumentAdapter } from './sources';
+import { Timer } from './timer';
 
 export type { IPanelDeps } from './panel-deps';
 
-/**
- * Sidebar listing the highlights and notes of the active document. It does
- * no work while hidden and refreshes when shown again.
- */
+/** Does no work while hidden and refreshes when shown again. */
 export class HighlightPanel extends ReactWidget {
   private _adapter: IDocumentAdapter | null = null;
   private _data: IPanelData = EMPTY_DATA;
   private _stale = true;
-  private readonly _cache = new SegmentCache();
+  private readonly _cache: SegmentCache;
   private readonly _timer = new Timer();
 
   constructor(private readonly _deps: IPanelDeps) {
     super();
+    this._cache = new SegmentCache(_deps.hosts);
     this.id = PANEL_ID;
     this.node.tabIndex = -1;
+    this.node.setAttribute('role', 'region');
+    this.node.setAttribute('aria-label', _deps.trans.__('Highlights'));
     this.addClass(Classes.panel);
     this.title.icon = editIcon;
     this.title.caption = _deps.trans.__('Highlights');

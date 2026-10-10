@@ -1,8 +1,8 @@
-import { flash } from './dom';
-import { findMark } from './interactions';
+import { findMark } from './marks';
 import type { IRow } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
+import { flash, focusSoon } from './ui';
 
 function currentSource(
   deps: IPanelDeps,
@@ -37,10 +37,10 @@ export async function jumpTo(
   const address = { sourceIndex: source.index, index: row.info.index };
   const mark = findMark(adapter, deps.hosts, address);
   if (!mark) {
-    deps.actions.notify('not-rendered');
+    deps.actions.notify('jump-failed');
     return;
   }
   mark.scrollIntoView({ block: 'center' });
-  window.requestAnimationFrame(() => mark.focus({ preventScroll: true }));
+  focusSoon(mark, true);
   flash(mark);
 }

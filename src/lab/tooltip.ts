@@ -3,21 +3,23 @@ import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { IDisposable } from '@lumino/disposable';
 import { Widget } from '@lumino/widgets';
 import { Classes, KEYS, MARKDOWN_MIME, TOOLTIP_GRACE_MS } from './constants';
-import { create, firstBox, Timer } from './dom';
 import { attachFloating } from './floating';
-import { markTarget } from './interactions';
+import { floatingLayer } from './floating-layer';
+import { firstBox } from './geometry';
 import { noteOf } from './listing';
+import { markTarget } from './marks';
 import type { RenderedHosts } from './renderer';
-import type { IHighlightSettings } from './settings';
 import type { IDocumentAdapter } from './sources';
+import { Timer } from './timer';
+import { create } from './ui';
+import type { ISettingsSource } from './ui-deps';
 
 const TOOLTIP_ID = 'jp-hl-tooltip';
 const DESCRIBED_BY = 'aria-describedby';
 
-export interface ITooltipDeps {
-  rendermime: IRenderMimeRegistry;
-  hosts: RenderedHosts;
-  settings(): IHighlightSettings;
+export interface ITooltipDeps extends ISettingsSource {
+  readonly rendermime: IRenderMimeRegistry;
+  readonly hosts: RenderedHosts;
 }
 
 type WidgetRenderer = IRenderMime.IRenderer & Widget;
@@ -62,13 +64,18 @@ export class NoteTooltip implements IDisposable {
   private _shown: IShown | null = null;
   private _disposed = false;
 
-  constructor(private readonly _deps: ITooltipDeps) {}
+  constructor(private readonly _deps: ITooltipDeps) {
+    floatingLayer.changed.connect(this._onLayerChanged, this);
+  }
 
   get isDisposed(): boolean {
     return this._disposed;
   }
 
   show(adapter: IDocumentAdapter, mark: HTMLElement): void {
+    if (floatingLayer.hasEditor) {
+      return;
+    }
     this._hideTimer.cancel();
     if (this._target === mark) {
       return;
@@ -101,8 +108,15 @@ export class NoteTooltip implements IDisposable {
 
   dispose(): void {
     if (!this._disposed) {
+      floatingLayer.changed.disconnect(this._onLayerChanged, this);
       this.hideNow();
       this._disposed = true;
+    }
+  }
+
+  private _onLayerChanged(_: unknown, hasEditor: boolean): void {
+    if (hasEditor) {
+      this.hideNow();
     }
   }
 
