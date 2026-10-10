@@ -1,4 +1,5 @@
 import { expect, test as base } from '@jupyterlab/galata';
+import { dismissKernelDialog } from './fixtures';
 import {
   addNoteTo,
   expectDocumentMatching,
@@ -35,10 +36,7 @@ for (const surface of SURFACES) {
     await page.locator('#jupyterlab-splash').waitFor({ state: 'detached' });
 
     if (surface.fileName.endsWith('.ipynb')) {
-      await page
-        .locator('.jp-Dialog')
-        .getByRole('button', { name: 'No Kernel' })
-        .click();
+      await dismissKernelDialog(page);
     }
     await expect(marks(page)).toHaveCount(1);
     await expect(marks(page)).toHaveText('stateless');

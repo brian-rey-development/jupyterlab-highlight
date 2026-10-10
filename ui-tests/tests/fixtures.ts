@@ -90,12 +90,30 @@ export async function showMarkdownPreview(
     .waitFor();
 }
 
+const KERNEL_DIALOG_TIMEOUT_MS = 10_000;
+
+export async function dismissKernelDialog(
+  page: IJupyterLabPageFixture
+): Promise<void> {
+  const noKernel = page
+    .locator('.jp-Dialog')
+    .getByRole('button', { name: 'No Kernel' });
+  await noKernel
+    .click({ timeout: KERNEL_DIALOG_TIMEOUT_MS })
+    .catch(() => undefined);
+}
+
 export async function showNotebook(
   page: IJupyterLabPageFixture,
   path: string
 ): Promise<void> {
-  const name = path.split('/').pop() ?? path;
-  await page.notebook.open(name, { noKernel: true });
+  await page.evaluate(file => {
+    void window.jupyterapp.commands.execute('docmanager:open', {
+      path: file,
+      factory: 'Notebook'
+    });
+  }, path);
+  await dismissKernelDialog(page);
   await page.locator('.jp-MarkdownCell .jp-RenderedMarkdown').first().waitFor();
 }
 
