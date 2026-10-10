@@ -2,7 +2,7 @@
 
 This folder holds the browser tests of the extension. They are written for the [Playwright](https://playwright.dev/docs/intro) test runner with the [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helpers that ship with JupyterLab, so each test drives a real JupyterLab served by the configuration in [jupyter_server_test_config.py](./jupyter_server_test_config.py). The Playwright settings live in [playwright.config.js](./playwright.config.js), `tests/fixtures.ts` holds the sample markdown and the constants shared by the specs, and `tests/helpers.ts` holds the page helpers that open it as a markdown preview or as notebook cells.
 
-The suite is a separate pnpm project, so its dependencies never leak into the extension bundle. All commands below start at the repository root.
+The suite is a separate pnpm project, so its dependencies never leak into the extension bundle, and `pnpm typecheck` at the root also type checks it with `ui-tests/tsconfig.json`. All commands below start at the repository root.
 
 ## Run the tests
 
@@ -38,11 +38,13 @@ Galata follows the JupyterLab release line, so a run against the oldest supporte
 ```bash
 uv pip install "jupyterlab==4.0.13"
 cd ui-tests
-pnpm add --save-dev --config.lockfile=false @jupyterlab/galata@~5.0.5
+cp galata-legacy/package.json package.json
+cp galata-legacy/pnpm-lock.yaml pnpm-lock.yaml
+pnpm install --frozen-lockfile
 pnpm test
 ```
 
-The committed `pnpm-lock.yaml` pins Galata 5.6, so CI installs it with `--frozen-lockfile` for every JupyterLab 4.6 job and resolves Galata 5.0 without a lockfile only for the 4.0 job. Run `git checkout ui-tests/package.json` afterwards to drop the temporary Galata change.
+The committed `pnpm-lock.yaml` pins Galata 5.6 for every JupyterLab 4.6 job. The 4.0 job uses `galata-legacy/package.json` and its own `pnpm-lock.yaml`, which pin Galata `~5.0.5` and are copied over the files of `ui-tests` before `pnpm install --frozen-lockfile`, so both legs install from a committed lockfile. CI fails the 4.0 leg when the two manifests differ in anything but the Galata range, so change both together when you add a dependency. Run `git checkout ui-tests/package.json ui-tests/pnpm-lock.yaml` afterwards to drop the temporary copy.
 
 ## Upgrade Playwright
 

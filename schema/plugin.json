@@ -84,7 +84,14 @@
           "title": "Underline pattern",
           "description": "Underline style that can tell colors apart without relying on color alone.",
           "type": "string",
-          "enum": ["none", "solid", "dashed", "dotted", "double", "wavy"],
+          "oneOf": [
+            { "const": "none", "title": "None" },
+            { "const": "solid", "title": "Solid" },
+            { "const": "dashed", "title": "Dashed" },
+            { "const": "dotted", "title": "Dotted" },
+            { "const": "double", "title": "Double" },
+            { "const": "wavy", "title": "Wavy" }
+          ],
           "default": "none"
         }
       }
@@ -157,8 +164,8 @@
       "default": true
     },
     "confirmRemoveWithNote": {
-      "title": "Confirm removing highlights with notes",
-      "description": "Ask for confirmation before removing a highlight that has a note.",
+      "title": "Confirm removing notes",
+      "description": "Ask for confirmation before deleting a note, whether it is deleted alone or together with its highlight.",
       "type": "boolean",
       "default": true
     },

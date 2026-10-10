@@ -8,15 +8,24 @@ import {
 } from './fixtures';
 import {
   ACCEL,
+  dialog,
+  dialogButton,
+  expectDocument,
   expectDocumentMatching,
+  keepEditing,
   marks,
   openPanel,
   panel,
   panelItems,
+  readDocument,
+  saveStudySheet,
   SURFACES
 } from './helpers';
 
 const SEEDED_HIGHLIGHT_COUNT = 3;
+const DRAFT_NOTE = 'A draft that is not saved yet.';
+const EXTRA_LINE = 'EXTRA LINE ADDED BY HAND';
+const FOREIGN_TEXT = 'My own notes, not a study sheet.\n';
 const SHEET_PERMISSIONS = ['clipboard-read', 'clipboard-write'];
 
 for (const surface of SURFACES) {
@@ -85,6 +94,22 @@ for (const surface of SURFACES) {
       );
     });
 
+    test('a second Escape keeps the draft of an inline note', async ({
+      page
+    }) => {
+      const row = panel(page)
+        .locator('li')
+        .filter({ hasText: 'AI Engineering' });
+      await row.getByRole('button', { name: /^Add note/ }).click();
+      const field = row.getByRole('textbox', { name: 'Note' });
+      await field.fill(DRAFT_NOTE);
+      await page.keyboard.press('Escape');
+      await expect(keepEditing(row)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(keepEditing(row)).toHaveCount(0);
+      await expect(field).toHaveValue(DRAFT_NOTE);
+    });
+
     test('deletes an orphaned note', async ({ page, tmpPath }) => {
       const orphan = panel(page).locator('li').filter({ hasText: ORPHAN_NOTE });
       await orphan.getByRole('button', { name: /^Delete note/ }).click();
@@ -100,6 +125,14 @@ for (const surface of SURFACES) {
       );
     });
   });
+}
+
+function stemOf(fileName: string): string {
+  return fileName.replace(/\.[^.]+$/, '');
+}
+
+function extensionOf(fileName: string): string {
+  return fileName.slice(fileName.lastIndexOf('.') + 1);
 }
 
 test.describe('export', () => {
@@ -133,13 +166,57 @@ test.describe('export', () => {
       await panel(page)
         .getByRole('button', { name: 'Save study sheet' })
         .click();
-      const stem = surface.fileName.replace(/\.[^.]+$/, '');
+      const stem = stemOf(surface.fileName);
       const sheet = `${tmpPath}/${stem}-highlights.md`;
       await expectDocumentMatching(page, sheet, /# Highlights of /);
       await expectDocumentMatching(page, sheet, /==green:deliberate process==/);
       await expect(
         page.getByRole('tab', { name: `${stem}-highlights.md` })
       ).toBeVisible();
+    });
+
+    test(`asks before replacing the study sheet of a ${surface.name}`, async ({
+      page,
+      tmpPath
+    }) => {
+      await surface.open(page, tmpPath, SEEDED_BLOCKS);
+      await openPanel(page);
+      const sheet = `${tmpPath}/${stemOf(surface.fileName)}-highlights.md`;
+      await saveStudySheet(page);
+      await expectDocumentMatching(page, sheet, /# Highlights of /);
+      const original = await readDocument(page, sheet);
+      await page.contents.uploadContent(
+        `${original}\n${EXTRA_LINE}\n`,
+        'text',
+        sheet
+      );
+      await panel(page)
+        .getByRole('button', { name: 'Save study sheet' })
+        .dblclick();
+      await expect(dialog(page)).toHaveCount(1);
+      await expect(dialog(page)).toContainText('Replace existing file?');
+      await expect(dialogButton(page, 'Cancel')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog(page)).toHaveCount(0);
+      await expectDocumentMatching(page, sheet, new RegExp(EXTRA_LINE));
+      await saveStudySheet(page);
+      await dialogButton(page, 'Replace').click();
+      await expectDocument(page, sheet, original);
+    });
+
+    test(`keeps a foreign file and writes a second name for a ${surface.name}`, async ({
+      page,
+      tmpPath
+    }) => {
+      await surface.open(page, tmpPath, SEEDED_BLOCKS);
+      await openPanel(page);
+      const stem = stemOf(surface.fileName);
+      const foreign = `${tmpPath}/${stem}-highlights.md`;
+      await page.contents.uploadContent(FOREIGN_TEXT, 'text', foreign);
+      await saveStudySheet(page);
+      const fallback = `${tmpPath}/${stem}-${extensionOf(surface.fileName)}-highlights.md`;
+      await expectDocumentMatching(page, fallback, /# Highlights of /);
+      await expectDocument(page, foreign, FOREIGN_TEXT);
     });
   }
 });

@@ -12,6 +12,8 @@ import {
 
 export const ACCEL = 'ControlOrMeta';
 
+const LOCKED_CELL_INDEX = 0;
+
 const KERNEL_DIALOG_APPEAR_MS = 3_000;
 const STATELESS_WORD = 'stateless';
 
@@ -356,4 +358,47 @@ export async function focusSurface(
   await host.click({ position: { x: 1, y: 1 } });
   await page.keyboard.press('Escape');
   await expect(host).toBeVisible();
+}
+
+export function dialog(page: IJupyterLabPageFixture): Locator {
+  return page.locator('.jp-Dialog');
+}
+
+export function dialogButton(
+  page: IJupyterLabPageFixture,
+  name: string
+): Locator {
+  return dialog(page).getByRole('button', { name, exact: true });
+}
+
+export function keepEditing(scope: Locator): Locator {
+  return scope.getByRole('button', { name: 'Keep editing', exact: true });
+}
+
+export async function openLockedNotebook(
+  page: IJupyterLabPageFixture,
+  dir: string
+): Promise<string> {
+  const path = `${dir}/locked.ipynb`;
+  const json = notebookJson(SAMPLE_BLOCKS, [LOCKED_CELL_INDEX]);
+  await page.contents.uploadContent(json, 'text', path);
+  await showNotebook(page, path);
+  return path;
+}
+
+export async function saveStudySheet(
+  page: IJupyterLabPageFixture
+): Promise<void> {
+  await panel(page).getByRole('button', { name: 'Save study sheet' }).click();
+}
+
+export async function pressInSelection(
+  page: IJupyterLabPageFixture,
+  surface: ISurface,
+  text: string,
+  shortcut: string
+): Promise<void> {
+  await focusSurface(page, surface);
+  await selectText(hostWith(page, surface, text), text);
+  await page.keyboard.press(shortcut);
 }

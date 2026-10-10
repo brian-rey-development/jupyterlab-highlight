@@ -11,10 +11,12 @@ import {
   ACCEL,
   addNoteTo,
   chooseFromMenu,
+  dialogButton,
   expectDocument,
   expectDocumentMatching,
   hostWith,
   highlightText,
+  keepEditing,
   marks,
   openHighlightMenu,
   openNoteEditor,
@@ -27,6 +29,8 @@ import {
 } from './helpers';
 
 const DELETE_BUTTON = /^Remove highlight/;
+const DRAFT_NOTE = 'A draft that is not saved yet.';
+const DISCARD_QUESTION = 'Discard your changes?';
 const EDITED_NOTE = 'No memory is kept between calls.';
 
 function withNote(surface: ISurface, note: string, color: string): string {
@@ -84,6 +88,50 @@ for (const surface of SURFACES) {
       await page.keyboard.press('Escape');
       await expect(popover(page)).toHaveCount(0);
       await expect(marks(page)).toBeFocused();
+    });
+
+    test('Escape on a changed draft asks and a second Escape keeps editing', async ({
+      page,
+      tmpPath
+    }) => {
+      await surface.open(page, tmpPath);
+      await highlightText(page, surface, 'stateless');
+      await openNoteEditor(page, marks(page));
+      await popoverField(page).fill(DRAFT_NOTE);
+      await page.keyboard.press('Escape');
+      await expect(popover(page)).toContainText(DISCARD_QUESTION);
+      await page.keyboard.press('Escape');
+      await expect(keepEditing(popover(page))).toHaveCount(0);
+      await expect(popoverField(page)).toHaveValue(DRAFT_NOTE);
+    });
+
+    test('clicking elsewhere never discards a draft', async ({
+      page,
+      tmpPath
+    }) => {
+      await surface.open(page, tmpPath);
+      await highlightText(page, surface, 'stateless');
+      await openNoteEditor(page, marks(page));
+      await popoverField(page).fill(DRAFT_NOTE);
+      await page
+        .locator('#jp-main-statusbar')
+        .click({ position: { x: 1, y: 1 } });
+      await expect(popover(page)).toBeVisible();
+      await expect(popoverField(page)).toHaveValue(DRAFT_NOTE);
+    });
+
+    test('removing a highlight with a note defaults to Cancel', async ({
+      page,
+      tmpPath
+    }) => {
+      await surface.open(page, tmpPath);
+      await highlightText(page, surface, 'stateless');
+      await addNoteTo(page, marks(page), NOTE);
+      await openNoteEditor(page, marks(page));
+      await popover(page).getByRole('button', { name: DELETE_BUTTON }).click();
+      await expect(dialogButton(page, 'Cancel')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(marks(page)).toHaveCount(1);
     });
 
     test('Accel Enter saves the note', async ({ page, tmpPath }) => {

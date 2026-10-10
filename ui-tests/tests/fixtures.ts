@@ -48,27 +48,39 @@ const NOTEBOOK_MINOR_FORMAT = 5;
 interface IMarkdownCell {
   readonly cell_type: 'markdown';
   readonly id: string;
-  readonly metadata: Record<string, never>;
+  readonly metadata: { readonly editable?: boolean };
   readonly source: string[];
 }
 
-function markdownCell(index: number, source: string): IMarkdownCell {
+function markdownCell(
+  index: number,
+  source: string,
+  locked: boolean
+): IMarkdownCell {
   return {
     cell_type: 'markdown',
     id: `cell-${index}`,
-    metadata: {},
+    metadata: locked ? { editable: false } : {},
     source: source.split(/(?<=\n)/)
   };
 }
 
-export function notebookJson(sources: readonly string[]): string {
+export function notebookJson(
+  sources: readonly string[],
+  lockedIndexes: readonly number[] = []
+): string {
   return JSON.stringify({
-    cells: sources.map((source, index) => markdownCell(index, source)),
+    cells: sources.map((source, index) =>
+      markdownCell(index, source, lockedIndexes.includes(index))
+    ),
     metadata: {},
     nbformat: NOTEBOOK_FORMAT,
     nbformat_minor: NOTEBOOK_MINOR_FORMAT
   });
 }
+
+export const TRAILING_SPACES_SOURCE =
+  'It is stateless.   \nThe second line ends with spaces.   ';
 
 export const SEEDED_NOTE = 'It keeps no memory.';
 export const ORPHAN_NOTE = 'A note nobody references.';
