@@ -15,13 +15,21 @@ interface ITextModel {
   transact(fn: () => void): void;
 }
 
+interface IChangeSource {
+  connect(slot: () => void, thisArg?: object): boolean;
+  disconnect(slot: () => void, thisArg?: object): boolean;
+}
+
 function isTextModel(value: unknown): value is ITextModel {
   return (
     typeof value === 'object' &&
     value !== null &&
     'getSource' in value &&
+    typeof value.getSource === 'function' &&
     'updateSource' in value &&
-    'transact' in value
+    typeof value.updateSource === 'function' &&
+    'transact' in value &&
+    typeof value.transact === 'function'
   );
 }
 
@@ -37,6 +45,8 @@ export interface IMarkdownSource {
   readonly index: number;
   readonly isCell: boolean;
   text(): string;
+  /** False once the file or cell behind this source is gone. */
+  isAlive(): boolean;
   /** The rendered markdown element, or null while not rendered. */
   host(): HTMLElement | null;
   /** Apply edits against `text()` in one undoable transaction. */
@@ -50,6 +60,7 @@ export interface IDocumentAdapter extends IDisposable {
   readonly widget: Widget;
   readonly path: string;
   readonly isNotebook: boolean;
+  readonly readOnly: boolean;
   readonly changed: ISignal<IDocumentAdapter, void>;
   sources(): IMarkdownSource[];
   sourceOfNode(node: Node): IMarkdownSource | null;
@@ -58,20 +69,33 @@ export interface IDocumentAdapter extends IDisposable {
   reveal(source: IMarkdownSource): Promise<void>;
 }
 
-abstract class AdapterBase implements IDocumentAdapter {
-  protected readonly _changed = new Signal<IDocumentAdapter, void>(this);
+interface ISourceParts {
+  readonly index: number;
+  readonly isCell: boolean;
+  readonly model: ITextModel;
+  isAlive(): boolean;
+  host(): HTMLElement | null;
+  refresh(): void;
+}
+
+function textSource(parts: ISourceParts): IMarkdownSource {
+  const { model, ...rest } = parts;
+  return {
+    ...rest,
+    text: () => model.getSource(),
+    apply: edits => model.transact(() => applyDescending(model, edits))
+  };
+}
+
+abstract class AdapterBase {
+  private readonly _changed = new Signal<this, void>(this);
   private _disposed = false;
 
-  abstract readonly widget: Widget;
-  abstract readonly path: string;
-  abstract readonly isNotebook: boolean;
-  abstract sources(): IMarkdownSource[];
-  abstract sourceOfNode(node: Node): IMarkdownSource | null;
-  abstract transact(fn: () => void): void;
-  abstract save(): Promise<void>;
-  abstract reveal(source: IMarkdownSource): Promise<void>;
+  constructor(private readonly _trigger: IChangeSource) {
+    _trigger.connect(this._emitChanged, this);
+  }
 
-  get changed(): ISignal<IDocumentAdapter, void> {
+  get changed(): ISignal<this, void> {
     return this._changed;
   }
 
@@ -79,57 +103,45 @@ abstract class AdapterBase implements IDocumentAdapter {
     return this._disposed;
   }
 
-  protected emitChanged(): void {
-    this._changed.emit();
-  }
-
   dispose(): void {
     if (this._disposed) {
       return;
     }
     this._disposed = true;
+    this._trigger.disconnect(this._emitChanged, this);
     Signal.clearData(this);
+  }
+
+  private _emitChanged(): void {
+    this._changed.emit();
   }
 }
 
-export class MarkdownFileAdapter extends AdapterBase {
+export class MarkdownFileAdapter
+  extends AdapterBase
+  implements IDocumentAdapter
+{
   readonly isNotebook = false;
 
   constructor(readonly widget: MarkdownDocument) {
-    super();
-    widget.context.model.contentChanged.connect(this.emitChanged, this);
+    super(widget.context.model.contentChanged);
   }
 
   get path(): string {
     return this.widget.context.path;
   }
 
-  private get _model(): ITextModel | null {
-    const model: unknown = this.widget.context.model.sharedModel;
-    return isTextModel(model) ? model : null;
+  get readOnly(): boolean {
+    return this.widget.context.model.readOnly;
   }
 
   sources(): IMarkdownSource[] {
-    const model = this._model;
-    if (!model) {
-      return [];
-    }
-    return [
-      {
-        index: 0,
-        isCell: false,
-        text: () => model.getSource(),
-        host: () => this.widget.content.renderer.node,
-        apply: edits => model.transact(() => applyDescending(model, edits)),
-        refresh: () => this.widget.content.update()
-      }
-    ];
+    const source = this._source();
+    return source ? [source] : [];
   }
 
   sourceOfNode(node: Node): IMarkdownSource | null {
-    return this.widget.content.node.contains(node)
-      ? (this.sources()[0] ?? null)
-      : null;
+    return this.widget.content.node.contains(node) ? this._source() : null;
   }
 
   transact(fn: () => void): void {
@@ -144,60 +156,62 @@ export class MarkdownFileAdapter extends AdapterBase {
     this.widget.activate();
   }
 
-  dispose(): void {
-    if (!this.isDisposed) {
-      this.widget.context.model.contentChanged.disconnect(
-        this.emitChanged,
-        this
-      );
+  private _source(): IMarkdownSource | null {
+    const model: unknown = this.widget.context.model.sharedModel;
+    if (!isTextModel(model)) {
+      return null;
     }
-    super.dispose();
+    return textSource({
+      index: 0,
+      isCell: false,
+      model,
+      isAlive: () => !this.widget.isDisposed,
+      host: () => this.widget.content.renderer.node,
+      refresh: () => this.widget.content.update()
+    });
   }
 }
 
-function cellSource(cell: MarkdownCell, index: number): IMarkdownSource | null {
-  const model: unknown = cell.model.sharedModel;
-  if (!isTextModel(model)) {
-    return null;
-  }
-  return {
+function cellSource(cell: MarkdownCell, index: number): IMarkdownSource {
+  return textSource({
     index,
     isCell: true,
-    text: () => model.getSource(),
+    model: cell.model.sharedModel,
+    isAlive: () => !cell.isDisposed,
     host: () =>
       cell.rendered
         ? cell.node.querySelector<HTMLElement>(MARKDOWN_OUTPUT_SELECTOR)
         : null,
-    apply: edits => model.transact(() => applyDescending(model, edits)),
     refresh: () => cell.update()
-  };
+  });
 }
 
-export class NotebookAdapter extends AdapterBase {
+export class NotebookAdapter extends AdapterBase implements IDocumentAdapter {
   readonly isNotebook = true;
 
   constructor(readonly widget: NotebookPanel) {
-    super();
-    widget.content.modelContentChanged.connect(this.emitChanged, this);
+    super(widget.content.modelContentChanged);
   }
 
   get path(): string {
     return this.widget.context.path;
   }
 
+  get readOnly(): boolean {
+    return this.widget.context.model.readOnly;
+  }
+
   sources(): IMarkdownSource[] {
-    return this.widget.content.widgets.flatMap((cell, index) => {
-      const source =
-        cell instanceof MarkdownCell ? cellSource(cell, index) : null;
-      return source ? [source] : [];
-    });
+    return this.widget.content.widgets.flatMap((cell, index) =>
+      cell instanceof MarkdownCell ? [cellSource(cell, index)] : []
+    );
   }
 
   sourceOfNode(node: Node): IMarkdownSource | null {
-    const index = this.widget.content.widgets.findIndex(cell =>
-      cell.node.contains(node)
-    );
-    return this.sources().find(source => source.index === index) ?? null;
+    const { widgets } = this.widget.content;
+    const index = widgets.findIndex(cell => cell.node.contains(node));
+    const cell = widgets[index];
+    return cell instanceof MarkdownCell ? cellSource(cell, index) : null;
   }
 
   transact(fn: () => void): void {
@@ -217,15 +231,5 @@ export class NotebookAdapter extends AdapterBase {
     }
     notebook.activeCellIndex = source.index;
     await notebook.scrollToCell(cell, 'center');
-  }
-
-  dispose(): void {
-    if (!this.isDisposed) {
-      this.widget.content.modelContentChanged.disconnect(
-        this.emitChanged,
-        this
-      );
-    }
-    super.dispose();
   }
 }

@@ -49,7 +49,10 @@ export interface IHighlightSelection {
 export interface IHighlightMenuAction {
   /** Id of a command registered by the caller. */
   readonly command: string;
-  /** Lower ranks come first. Built in items use ranks 0 to 99. */
+  /**
+   * Actions follow the built in items, lower ranks first. Values below 100
+   * are treated as 100, and ties keep the order of registration.
+   */
   readonly rank?: number;
   /** Optional arguments passed to the command. */
   readonly args?: Record<string, string | number | boolean>;
@@ -75,7 +78,10 @@ export interface IHighlightRegistry {
   >;
   /** Fires after a highlight or note is added, changed or removed. */
   readonly changed: ISignal<IHighlightRegistry, IHighlightChange>;
-  /** Add a color. Ignored with a console warning when the name is taken. */
+  /**
+   * Add a color. Ignored with a console warning when the color is invalid
+   * or its name is taken, including by a color from the settings.
+   */
   addColor(color: IHighlightColor): IDisposable;
   /** Add an item to the Highlight context submenu. */
   addMenuAction(action: IHighlightMenuAction): IDisposable;

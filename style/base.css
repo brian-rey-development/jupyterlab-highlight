@@ -1,5 +1,10 @@
 /* Marks. The palette sets --jp-hl-background, --jp-hl-line and --jp-hl-line-style. */
 
+:root {
+  --jp-hl-focus: 2px solid var(--jp-brand-color1);
+  --jp-hl-z-index: 10000;
+}
+
 .jp-hl {
   padding: 0 1px;
   border-radius: 2px;
@@ -16,7 +21,7 @@
 }
 
 .jp-hl:focus-visible {
-  outline: 2px solid var(--jp-brand-color1);
+  outline: var(--jp-hl-focus);
   outline-offset: 1px;
 }
 
@@ -40,9 +45,9 @@
   border: 1px dashed var(--jp-warn-color1);
 }
 
-/* The duration must match FLASH_DURATION_MS in src/lab/constants.ts. */
+/* The script sets --jp-hl-flash-duration from FLASH_DURATION_MS while flashing. */
 .jp-hl-flash {
-  animation: jp-hl-flash 1200ms ease-out;
+  animation: jp-hl-flash var(--jp-hl-flash-duration, 1200ms) ease-out;
 }
 
 @keyframes jp-hl-flash {
@@ -58,7 +63,7 @@
 @media (prefers-reduced-motion: reduce) {
   .jp-hl-flash {
     animation: none;
-    outline: 2px solid var(--jp-brand-color1);
+    outline: var(--jp-hl-focus);
   }
 }
 
@@ -81,18 +86,41 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
   background-color: var(--jp-hl-swatch-dark);
 }
 
-button.jp-hl-swatch {
+.jp-hl-Popover-swatch {
+  position: relative;
+  min-width: 36px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--jp-border-color1);
+  border-radius: var(--jp-border-radius);
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
   cursor: pointer;
+  font: inherit;
 }
 
-button.jp-hl-swatch[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 2px var(--jp-layout-color1),
-    0 0 0 4px var(--jp-brand-color1);
+.jp-hl-Popover-swatch[aria-checked='true'] {
+  border: 2px solid var(--jp-brand-color1);
+  font-weight: 600;
 }
 
-button.jp-hl-swatch:focus-visible {
-  outline: 2px solid var(--jp-brand-color1);
+.jp-hl-Popover-swatch[aria-checked='true']::after {
+  content: '\2713';
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--jp-brand-color1);
+  color: var(--jp-ui-inverse-font-color1);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.jp-hl-Popover-swatch:focus-visible {
+  outline: var(--jp-hl-focus);
   outline-offset: 2px;
 }
 
@@ -100,7 +128,8 @@ button.jp-hl-swatch:focus-visible {
 
 .jp-hl-Popover,
 .jp-hl-Tooltip {
-  z-index: 10000;
+  position: fixed;
+  z-index: var(--jp-hl-z-index);
   box-sizing: border-box;
   border: 1px solid var(--jp-border-color1);
   border-radius: var(--jp-border-radius);
@@ -109,6 +138,12 @@ button.jp-hl-swatch:focus-visible {
   color: var(--jp-ui-font-color1);
   font-family: var(--jp-ui-font-family);
   font-size: var(--jp-ui-font-size1);
+}
+
+.jp-hl-Popover.jp-hl-attention {
+  box-shadow:
+    var(--jp-elevation-z6),
+    0 0 0 3px var(--jp-brand-color1);
 }
 
 .jp-hl-Popover {
@@ -122,8 +157,9 @@ button.jp-hl-swatch:focus-visible {
 
 .jp-hl-Popover-swatches {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 2px 4px;
+  padding: 4px;
 }
 
 .jp-hl-Popover-field,
@@ -139,13 +175,14 @@ button.jp-hl-swatch:focus-visible {
   resize: vertical;
 }
 
-.jp-hl-Popover-field:focus,
-.jp-hl-Panel-editor textarea:focus {
+.jp-hl-Popover-field:focus-visible,
+.jp-hl-Panel-editor textarea:focus-visible {
   border-color: var(--jp-brand-color1);
-  outline: 1px solid var(--jp-brand-color1);
+  outline: var(--jp-hl-focus);
 }
 
 .jp-hl-Popover-actions,
+.jp-hl-Popover-confirm,
 .jp-hl-Panel-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -153,6 +190,7 @@ button.jp-hl-swatch:focus-visible {
 }
 
 .jp-hl-Popover-actions button,
+.jp-hl-Popover-confirm button,
 .jp-hl-Panel-buttons button,
 .jp-hl-Panel-chip {
   padding: 3px 10px;
@@ -169,18 +207,21 @@ button.jp-hl-swatch:focus-visible {
 }
 
 .jp-hl-Popover-actions button:focus-visible,
+.jp-hl-Popover-confirm button:focus-visible,
 .jp-hl-Panel-buttons button:focus-visible,
 .jp-hl-Panel-chip:focus-visible {
-  outline: 2px solid var(--jp-brand-color1);
+  outline: var(--jp-hl-focus);
   outline-offset: 1px;
 }
 
+.jp-hl-Popover-actions button:disabled,
 .jp-hl-Panel-buttons button:disabled {
   cursor: default;
   opacity: 0.5;
 }
 
 .jp-hl-Popover-actions button:hover:enabled,
+.jp-hl-Popover-confirm button:hover:enabled,
 .jp-hl-Panel-buttons button:hover:enabled,
 .jp-hl-Panel-chip:hover {
   background: var(--jp-layout-color2);
@@ -202,16 +243,30 @@ button.jp-hl-swatch:focus-visible {
   background: var(--jp-brand-color0);
 }
 
-.jp-hl-Popover-actions .jp-hl-Popover-danger {
-  margin-left: auto;
+.jp-hl-Popover .jp-hl-Popover-danger {
   border-color: var(--jp-error-color1);
   color: var(--jp-error-color1);
+}
+
+.jp-hl-Popover-actions .jp-hl-Popover-danger {
+  margin-left: auto;
+}
+
+.jp-hl-Popover-confirm {
+  align-items: center;
+}
+
+.jp-hl-Popover-confirm[hidden] {
+  display: none;
+}
+
+.jp-hl-Popover-confirm span {
+  flex: 1 1 100%;
 }
 
 .jp-hl-Tooltip {
   max-width: min(24em, calc(100vw - 16px));
   padding: 6px 10px;
-  pointer-events: none;
 }
 
 .jp-hl-Tooltip-body .jp-RenderedMarkdown {
@@ -287,7 +342,7 @@ button.jp-hl-swatch:focus-visible {
 }
 
 .jp-hl-Panel-text:focus-visible {
-  outline: 2px solid var(--jp-brand-color1);
+  outline: var(--jp-hl-focus);
   outline-offset: 1px;
 }
 
@@ -320,4 +375,47 @@ button.jp-hl-swatch:focus-visible {
   margin: 0;
   padding: 16px 12px;
   color: var(--jp-ui-font-color2);
+}
+
+.jp-hl-Panel-empty:empty {
+  display: none;
+}
+
+.jp-hl-Panel:focus-visible {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  .jp-hl {
+    background-color: Mark;
+    color: MarkText;
+    forced-color-adjust: none;
+  }
+
+  .jp-hl-has-note::after {
+    background-color: Highlight;
+  }
+
+  .jp-hl-note-missing::after {
+    border-color: CanvasText;
+  }
+
+  .jp-hl-swatch {
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .jp-hl-Popover-swatch[aria-checked='true'],
+  .jp-hl-Popover.jp-hl-attention {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+
+  .jp-hl-Popover-swatch[aria-checked='true']::after,
+  .jp-hl-Panel-chip[aria-pressed='true'],
+  .jp-hl-Popover-actions .jp-hl-Popover-primary {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
 }

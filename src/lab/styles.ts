@@ -1,6 +1,8 @@
 import { IDisposable } from '@lumino/disposable';
 import { IPaletteEntry, paletteStylesheet } from '../core';
-import { Classes, STYLE_ELEMENT_ID } from './constants';
+import { Classes } from './constants';
+
+const STYLE_ID_PREFIX = 'jp-hl-palette-style-';
 
 function swatchRules(palette: readonly IPaletteEntry[]): string {
   return palette
@@ -20,9 +22,9 @@ export class PaletteStyles implements IDisposable {
   private readonly _element: HTMLStyleElement;
   private _disposed = false;
 
-  constructor() {
+  constructor(suffix: string) {
     this._element = document.createElement('style');
-    this._element.id = STYLE_ELEMENT_ID;
+    this._element.id = `${STYLE_ID_PREFIX}${suffix}`;
     document.head.appendChild(this._element);
   }
 

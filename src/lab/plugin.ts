@@ -11,15 +11,22 @@ import { INotebookTracker } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
 import { ITranslator } from '@jupyterlab/translation';
-import { DisposableDelegate, IDisposable } from '@lumino/disposable';
+import {
+  DisposableDelegate,
+  DisposableSet,
+  IDisposable
+} from '@lumino/disposable';
 import type { Widget } from '@lumino/widgets';
 import { registerPanelCommand } from './commands';
 import { PANEL_ID, PANEL_PLUGIN_ID, PLUGIN_ID } from './constants';
 import type { TrackedDocuments } from './documents';
-import { HighlightExtension, IExtensionDeps } from './extension';
+import {
+  connectedUntilDisposed,
+  HighlightExtension,
+  IExtensionDeps
+} from './extension';
 import { highlightIcon } from './icons';
 import { HighlightPanel } from './panel';
-import type { IDocumentAdapter } from './sources';
 import { IHighlightRegistry } from '../tokens';
 
 const PANEL_RANK = 650;
@@ -55,6 +62,16 @@ function showWidget(
   }
 }
 
+function followShell(
+  app: JupyterFrontEnd,
+  show: (widget: Widget | null) => void
+): IDisposable[] {
+  const { currentChanged } = app.shell;
+  return currentChanged
+    ? [connectedUntilDisposed(currentChanged, (_, a) => show(a.newValue))]
+    : [];
+}
+
 function followActiveDocument(
   app: JupyterFrontEnd,
   extension: HighlightExtension,
@@ -63,30 +80,25 @@ function followActiveDocument(
   const { documents } = extension;
   const show = (widget: Widget | null): void =>
     showWidget(documents, panel, widget);
-  const onCurrent = (_: unknown, args: { newValue: Widget | null }): void =>
-    show(args.newValue);
-  const onAdded = (_: unknown, { widget }: IDocumentAdapter): void =>
-    show(widget === app.shell.currentWidget ? widget : null);
-  const onRemoved = (): void => panel.setAdapter(documents.current());
   show(app.shell.currentWidget);
-  app.shell.currentChanged?.connect(onCurrent);
-  documents.added.connect(onAdded);
-  documents.removed.connect(onRemoved);
-  return new DisposableDelegate(() => {
-    app.shell.currentChanged?.disconnect(onCurrent);
-    documents.added.disconnect(onAdded);
-    documents.removed.disconnect(onRemoved);
-  });
+  return DisposableSet.from([
+    connectedUntilDisposed(documents.added, (_, { widget }) =>
+      show(widget === app.shell.currentWidget ? widget : null)
+    ),
+    connectedUntilDisposed(documents.removed, () =>
+      panel.setAdapter(documents.current())
+    ),
+    ...followShell(app, show)
+  ]);
 }
 
-function createPanel(
-  extension: HighlightExtension,
-  registry: IHighlightRegistry
-): HighlightPanel {
+function createPanel(extension: HighlightExtension): HighlightPanel {
+  const { registry } = extension;
   const panel = new HighlightPanel({
     actions: extension.actions,
+    hosts: extension.hosts,
     trans: extension.trans,
-    settings: () => extension.registry.settings,
+    settings: () => registry.settings,
     palette: () => registry.palette,
     paletteChanged: registry.paletteChanged,
     exporter: extension.exporter
@@ -140,6 +152,14 @@ async function activateMain(
   return extension.registry;
 }
 
+const MAIN_REQUIRES = [IRenderMimeRegistry, ISettingRegistry, IDocumentManager];
+const MAIN_OPTIONAL = [
+  ITranslator,
+  ICommandPalette,
+  IMarkdownViewerTracker,
+  INotebookTracker
+];
+
 function mainPlugin(
   extensions: Extensions
 ): JupyterFrontEndPlugin<IHighlightRegistry> {
@@ -148,13 +168,8 @@ function mainPlugin(
     description: MAIN_DESCRIPTION,
     autoStart: true,
     provides: IHighlightRegistry,
-    requires: [IRenderMimeRegistry, ISettingRegistry, IDocumentManager],
-    optional: [
-      ITranslator,
-      ICommandPalette,
-      IMarkdownViewerTracker,
-      INotebookTracker
-    ],
+    requires: MAIN_REQUIRES,
+    optional: MAIN_OPTIONAL,
     activate: (app: JupyterFrontEnd, ...args: MainArgs) =>
       activateMain(extensions, app, args),
     deactivate: (app: JupyterFrontEnd) => {
@@ -173,9 +188,9 @@ type PanelArgs = [
 function activatePanel(
   extension: HighlightExtension,
   app: JupyterFrontEnd,
-  [registry, palette, restorer]: PanelArgs
+  [, palette, restorer]: PanelArgs
 ): IDisposable {
-  const panel = createPanel(extension, registry);
+  const panel = createPanel(extension);
   app.shell.add(panel, 'right', { rank: PANEL_RANK });
   restorer?.add(panel, PANEL_ID);
   const { trans } = extension;

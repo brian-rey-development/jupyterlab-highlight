@@ -1,11 +1,13 @@
+// @vitest-environment jsdom
+import './polyfill';
+import { Widget } from '@lumino/widgets';
 import { describe, expect, it, vi } from 'vitest';
-import type { Widget } from '@lumino/widgets';
 import { DEFAULT_PALETTE } from '../../core';
-import { BUILTIN_RANK_LIMIT } from '../constants';
 import { HighlightRegistry } from '../registry';
 import { textSegment } from '../selection';
 import { DEFAULT_SETTINGS } from '../settings';
 import { fakeAdapter, fakeSource } from './fakes';
+import type { ICapture } from '../selection';
 
 const TEAL = 'Teal';
 
@@ -17,11 +19,18 @@ const CUSTOM = {
   pattern: 'none'
 } as const;
 
-function create(adapters = new Map<Widget, ReturnType<typeof fakeAdapter>>()) {
+function create(
+  adapters = new Map<Widget, ReturnType<typeof fakeAdapter>>(),
+  activeCapture: () => ICapture | null = () => null
+) {
   return new HighlightRegistry({
     adapterOf: widget => adapters.get(widget) ?? null,
-    liveCapture: () => null
+    activeCapture
   });
+}
+
+function silenceWarnings() {
+  return vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 }
 
 describe('HighlightRegistry palette', () => {
@@ -44,12 +53,47 @@ describe('HighlightRegistry palette', () => {
   });
 
   it('warns and ignores a duplicate name', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = silenceWarnings();
     const registry = create();
     registry.addColor(CUSTOM);
     registry.addColor(CUSTOM).dispose();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(registry.palette.filter(c => c.name === 'teal')).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it('warns and ignores a color that fails validation', () => {
+    const warn = silenceWarnings();
+    const registry = create();
+    registry.addColor({ ...CUSTOM, name: 'Bad Name' }).dispose();
+    registry.addColor({ ...CUSTOM, color: 'url(x)' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(registry.palette).toEqual(DEFAULT_PALETTE);
+    warn.mockRestore();
+  });
+
+  it('lets a stale handle leave a re-added color alone', () => {
+    const registry = create();
+    const first = registry.addColor(CUSTOM);
+    first.dispose();
+    registry.addColor(CUSTOM);
+    first.dispose();
+    expect(registry.palette.map(c => c.name)).toContain('teal');
+  });
+
+  it('hides a runtime color once the settings define its name', () => {
+    const warn = silenceWarnings();
+    const registry = create();
+    registry.addColor(CUSTOM);
+    const palette = [...DEFAULT_PALETTE, { ...CUSTOM, color: '#111111' }];
+    registry.updateSettings({ ...DEFAULT_SETTINGS, palette });
+    expect(warn).toHaveBeenCalledTimes(1);
+    const teal = registry.palette.filter(c => c.name === 'teal');
+    expect(teal).toEqual([{ ...CUSTOM, color: '#111111' }]);
+    registry.updateSettings(DEFAULT_SETTINGS);
+    expect(registry.palette.find(c => c.name === 'teal')?.color).toBe(
+      '#00aaaa'
+    );
     warn.mockRestore();
   });
 
@@ -66,53 +110,58 @@ describe('HighlightRegistry palette', () => {
 });
 
 describe('HighlightRegistry menu actions', () => {
-  it('sorts by rank and keeps built in ranks free', () => {
+  it('treats ranks below 100 as 100 and keeps registration order on ties', () => {
     const registry = create();
     registry.addMenuAction({ command: 'late', rank: 300 });
-    const early = registry.addMenuAction({ command: 'early', rank: 5 });
     registry.addMenuAction({ command: 'unranked' });
+    const early = registry.addMenuAction({ command: 'early', rank: 5 });
     expect(registry.menuActions.map(a => a.command)).toEqual([
-      'early',
       'unranked',
+      'early',
       'late'
     ]);
-    expect(BUILTIN_RANK_LIMIT).toBeLessThanOrEqual(300);
     early.dispose();
     expect(registry.menuActions.map(a => a.command)).toEqual([
       'unranked',
       'late'
     ]);
   });
+
+  it('removes only the addition a handle belongs to', () => {
+    const registry = create();
+    const action = { command: 'same' };
+    const first = registry.addMenuAction(action);
+    registry.addMenuAction(action);
+    first.dispose();
+    first.dispose();
+    expect(registry.menuActions).toEqual([action]);
+  });
 });
 
 describe('HighlightRegistry documents', () => {
   it('returns no highlights for unknown widgets', () => {
-    expect(create().highlightsOf({} as Widget)).toEqual([]);
+    expect(create().highlightsOf(new Widget())).toEqual([]);
   });
 
   it('lists the highlights of a tracked widget', () => {
-    const widget = {} as Widget;
+    const widget = new Widget();
     const adapter = fakeAdapter([fakeSource('==x==')]);
     const registry = create(new Map([[widget, adapter]]));
     expect(registry.highlightsOf(widget).map(h => h.text)).toEqual(['x']);
   });
 
-  it('reports the captured selection with the highlights it touches', () => {
+  it('reports the active capture with the highlights it touches', () => {
     const adapter = fakeAdapter([fakeSource('==x== y')]);
     const segment = { ...textSegment(adapter.sources()[0]), touched: [0] };
-    const registry = create();
-    registry.setCapture({
-      adapter,
-      segments: [segment],
-      text: 'x',
-      failure: null
-    });
+    const capture = { adapter, segments: [segment], text: 'x', failure: null };
+    let active: ICapture | null = capture;
+    const registry = create(undefined, () => active);
     expect(registry.currentSelection()).toMatchObject({
       path: 'notes/doc.md',
       text: 'x',
       highlights: [{ text: 'x' }]
     });
-    registry.releaseCapture();
+    active = null;
     expect(registry.currentSelection()).toBeNull();
   });
 });

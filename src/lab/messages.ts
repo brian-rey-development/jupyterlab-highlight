@@ -5,70 +5,106 @@ import type { FailureReason } from '../core';
 export type CaptureFailure =
   'no-selection' | 'not-rendered' | 'stale' | 'unmapped' | 'parser-mismatch';
 
-export type Problem = FailureReason | CaptureFailure;
+export type Problem = FailureReason | CaptureFailure | 'read-only';
+
+type SelectionProblem =
+  | 'no-selection'
+  | 'empty-selection'
+  | 'outside-text'
+  | 'unmapped'
+  | 'needs-single-block';
+type ContentProblem =
+  'in-code' | 'in-math' | 'in-html' | 'unsafe-markup' | 'parser-mismatch';
+type HighlightProblem =
+  | 'no-highlight'
+  | 'no-note'
+  | 'conflicting-notes'
+  | 'unknown-highlight'
+  | 'unchanged';
+type StateProblem =
+  'stale' | 'not-rendered' | 'invalid-color' | 'invalid-label' | 'read-only';
+
+function selectionMessages(
+  trans: TranslationBundle
+): Record<SelectionProblem, string> {
+  return {
+    'no-selection': trans.__('Select some text in rendered markdown first.'),
+    'empty-selection': trans.__('Select some text in rendered markdown first.'),
+    'outside-text': trans.__(
+      'The selection has no text that can be highlighted.'
+    ),
+    unmapped: trans.__('Select text outside the generated content.'),
+    'needs-single-block': trans.__(
+      'A note can only be attached to a selection within one paragraph.'
+    )
+  };
+}
+
+function contentMessages(
+  trans: TranslationBundle
+): Record<ContentProblem, string> {
+  return {
+    'in-code': trans.__('Code blocks cannot be highlighted.'),
+    'in-math': trans.__(
+      'Math cannot be highlighted on its own. Include some text around it.'
+    ),
+    'in-html': trans.__(
+      'Raw HTML cannot be highlighted. Edit the source instead.'
+    ),
+    'unsafe-markup': trans.__(
+      'Highlighting exactly this range would change how the surrounding formatting renders. Try a slightly larger or smaller selection.'
+    ),
+    'parser-mismatch': trans.__(
+      'This change would render differently in JupyterLab than intended, so it was not applied. Try a different selection.'
+    )
+  };
+}
+
+function highlightMessages(
+  trans: TranslationBundle
+): Record<HighlightProblem, string> {
+  return {
+    'no-highlight': trans.__('The selection does not touch any highlight.'),
+    'no-note': trans.__('This highlight has no note.'),
+    'conflicting-notes': trans.__(
+      'The selection overlaps highlights that each have their own note. Select only one of them.'
+    ),
+    'unknown-highlight': trans.__('That highlight no longer exists.'),
+    unchanged: trans.__('The highlight already has this color.')
+  };
+}
+
+function stateMessages(trans: TranslationBundle): Record<StateProblem, string> {
+  return {
+    stale: trans.__(
+      'The document changed since it was displayed. Try again in a moment.'
+    ),
+    'not-rendered': trans.__(
+      'Render the markdown first, then select text in the rendered view.'
+    ),
+    'invalid-color': trans.__(
+      'That color is not in the palette. Check Settings > Highlight > Palette.'
+    ),
+    'invalid-label': trans.__(
+      'The note label prefix in the settings is not valid.'
+    ),
+    'read-only': trans.__('This document is read-only.')
+  };
+}
+
+function problemMessages(trans: TranslationBundle): Record<Problem, string> {
+  return {
+    ...selectionMessages(trans),
+    ...contentMessages(trans),
+    ...highlightMessages(trans),
+    ...stateMessages(trans)
+  };
+}
 
 /** One precise, translated sentence per reason. The document is untouched. */
-// eslint-disable-next-line max-lines-per-function -- exhaustive message table
 export function problemMessage(
   trans: TranslationBundle,
   problem: Problem
 ): string {
-  switch (problem) {
-    case 'empty-selection':
-    case 'no-selection':
-      return trans.__('Select some text in rendered markdown first.');
-    case 'outside-text':
-      return trans.__(
-        'The selection does not contain text that can be highlighted.'
-      );
-    case 'in-code':
-      return trans.__('Code blocks cannot be highlighted.');
-    case 'in-math':
-      return trans.__(
-        'Math cannot be highlighted on its own. Include some text around it.'
-      );
-    case 'in-html':
-      return trans.__(
-        'Raw HTML cannot be highlighted. Edit the source instead.'
-      );
-    case 'unsafe-markup':
-      return trans.__(
-        'Highlighting exactly this range would change how the surrounding formatting renders. Try a slightly larger or smaller selection.'
-      );
-    case 'parser-mismatch':
-      return trans.__(
-        'This change would render differently in JupyterLab than intended, so it was not applied. Try a different selection.'
-      );
-    case 'conflicting-notes':
-      return trans.__(
-        'The selection overlaps highlights that each have their own note. Select only one of them.'
-      );
-    case 'no-highlight':
-      return trans.__('The selection does not touch any highlight.');
-    case 'no-note':
-      return trans.__('This highlight has no note.');
-    case 'unknown-highlight':
-    case 'stale':
-      return trans.__(
-        'The document changed since it was displayed. Try again in a moment.'
-      );
-    case 'not-rendered':
-      return trans.__(
-        'Render the markdown first, then select text in the rendered view.'
-      );
-    case 'unmapped':
-      return trans.__(
-        'Part of the selection is generated content (for example rendered HTML) and has no place in the source.'
-      );
-    case 'invalid-color':
-      return trans.__('That color is not in the palette.');
-    case 'invalid-label':
-      return trans.__('The note label prefix in the settings is not valid.');
-    case 'unchanged':
-      return trans.__('Nothing to change.');
-    case 'needs-single-block':
-      return trans.__(
-        'A note can only be attached to a selection within one paragraph.'
-      );
-  }
+  return problemMessages(trans)[problem];
 }

@@ -4,17 +4,27 @@ import {
   DisposableSet,
   IDisposable
 } from '@lumino/disposable';
-import { HAS_NOTE_CLASS } from '../core';
-import { Classes } from './constants';
-import { closestElement } from './dom';
+import {
+  COLOR_CLASS_PREFIX,
+  HAS_NOTE_CLASS,
+  IPaletteEntry,
+  MISSING_NOTE_CLASS,
+  renderedOffset
+} from '../core';
+import {
+  Classes,
+  KEYS,
+  MARK_SELECTOR,
+  REFOCUS_WINDOW_MS,
+  RENDERED_SELECTOR
+} from './constants';
+import { closestElement, Timer } from './dom';
 import { capture, ICapture } from './selection';
 import type { Decorator, RenderedHosts } from './renderer';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
-const MARK_SELECTOR = `mark.${Classes.mark}`;
 const NOTE_MARK_SELECTOR = `${MARK_SELECTOR}.${HAS_NOTE_CLASS}`;
-const ACTIVATION_KEYS: readonly string[] = ['Enter', ' '];
-const LABEL_SEPARATOR = ', ';
+const ACTIVATION_KEYS: readonly string[] = [KEYS.enter, KEYS.space];
 
 export interface IInteractionHandlers {
   contextMenu(capture: ICapture | null): void;
@@ -30,32 +40,131 @@ export interface IMarkTarget {
   readonly index: number;
 }
 
+/** A highlight addressed by source and position, stable across re-renders. */
+export interface IMarkAddress {
+  readonly sourceIndex: number;
+  readonly index: number;
+}
+
+export interface IDecoratorDeps {
+  readonly trans: TranslationBundle;
+  palette(): readonly IPaletteEntry[];
+  defaultColor(): string;
+}
+
 export function markTarget(
   adapter: IDocumentAdapter,
   hosts: RenderedHosts,
   mark: HTMLElement
 ): IMarkTarget | null {
-  const host = closestElement(mark, `.${Classes.rendered}`);
+  const host = closestElement(mark, RENDERED_SELECTOR);
   const source = host ? adapter.sourceOfNode(host) : null;
   const index = host ? (hosts.get(host)?.marks.indexOf(mark) ?? -1) : -1;
   return host && source && index >= 0 ? { host, source, index } : null;
 }
 
+/** The rendered mark for an address, or null when the render is out of date. */
+export function findMark(
+  adapter: IDocumentAdapter,
+  hosts: RenderedHosts,
+  { sourceIndex, index }: IMarkAddress
+): HTMLElement | null {
+  const source = adapter.sources().find(s => s.index === sourceIndex);
+  const host = source?.host() ?? null;
+  const state = host ? hosts.get(host) : undefined;
+  if (!source || !state) {
+    return null;
+  }
+  const current = renderedOffset(source.text(), state.source) !== null;
+  return current ? (state.marks[index] ?? null) : null;
+}
+
+function isIdle(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/**
+ * After an edit the old marks are replaced. Focuses the first address that
+ * exists in the next render, unless the user has moved focus meanwhile.
+ */
+export class MarkRefocus implements IDisposable {
+  private readonly _timer = new Timer();
+  private _disposed = false;
+
+  constructor(
+    private readonly _adapter: IDocumentAdapter,
+    private readonly _hosts: RenderedHosts,
+    private readonly _addresses: readonly IMarkAddress[]
+  ) {
+    _hosts.rendered.connect(this._onRendered, this);
+    this._timer.start(() => this.dispose(), REFOCUS_WINDOW_MS);
+  }
+
+  get isDisposed(): boolean {
+    return this._disposed;
+  }
+
+  dispose(): void {
+    if (this._disposed) {
+      return;
+    }
+    this._disposed = true;
+    this._hosts.rendered.disconnect(this._onRendered, this);
+    this._timer.dispose();
+  }
+
+  private _onRendered(): void {
+    const marks = this._addresses.map(a =>
+      findMark(this._adapter, this._hosts, a)
+    );
+    const mark = marks.find((m): m is HTMLElement => m !== null);
+    if (mark && isIdle()) {
+      mark.focus();
+      this.dispose();
+    }
+  }
+}
+
+function colorLabel(
+  mark: HTMLElement,
+  { palette, defaultColor }: IDecoratorDeps
+): string {
+  const named = Array.from(mark.classList).find(name =>
+    name.startsWith(COLOR_CLASS_PREFIX)
+  );
+  const color = named ? named.slice(COLOR_CLASS_PREFIX.length) : defaultColor();
+  return palette().find(entry => entry.name === color)?.label ?? color;
+}
+
+function noteState(trans: TranslationBundle, mark: HTMLElement): string[] {
+  if (mark.classList.contains(HAS_NOTE_CLASS)) {
+    return [trans.__('has note')];
+  }
+  return mark.classList.contains(MISSING_NOTE_CLASS)
+    ? [trans.__('note missing')]
+    : [];
+}
+
+function accessibleName(mark: HTMLElement, deps: IDecoratorDeps): string {
+  const { trans } = deps;
+  const parts = [
+    mark.textContent?.trim() ?? '',
+    colorLabel(mark, deps),
+    ...noteState(trans, mark)
+  ];
+  return parts.reduce((all, part) => trans.__('%1, %2', all, part));
+}
+
 /** Makes marks reachable by keyboard and announced by screen readers. */
-export function createMarkDecorator(trans: TranslationBundle): Decorator {
+export function createMarkDecorator(deps: IDecoratorDeps): Decorator {
   return (_host, state) =>
     state.marks.forEach(mark => {
-      const parts = [
-        mark.textContent?.trim() ?? '',
-        trans.__('highlight'),
-        ...(mark.classList.contains(HAS_NOTE_CLASS)
-          ? [trans.__('has note')]
-          : [])
-      ];
       mark.classList.add(Classes.interactive);
       mark.setAttribute('tabindex', '0');
       mark.setAttribute('role', 'button');
-      mark.setAttribute('aria-label', parts.join(LABEL_SEPARATOR));
+      mark.setAttribute('aria-roledescription', deps.trans.__('highlight'));
+      mark.setAttribute('aria-label', accessibleName(mark, deps));
     });
 }
 
@@ -118,6 +227,10 @@ export class WidgetInteractions implements IDisposable {
   }
 
   private _onContextMenu(event: Event): void {
+    if (event instanceof MouseEvent && event.shiftKey) {
+      this._handlers.contextMenu(null);
+      return;
+    }
     const target = event.target instanceof Element ? event.target : null;
     const selection = window.getSelection();
     this._handlers.contextMenu(

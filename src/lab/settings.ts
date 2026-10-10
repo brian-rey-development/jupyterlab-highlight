@@ -1,4 +1,5 @@
 import type { ISettingRegistry } from '@jupyterlab/settingregistry';
+import type { ReadonlyPartialJSONObject } from '@lumino/coreutils';
 import {
   DEFAULT_COLOR,
   DEFAULT_NOTE_LABEL_PREFIX,
@@ -48,9 +49,20 @@ function prefix(value: unknown): string {
     : DEFAULT_NOTE_LABEL_PREFIX;
 }
 
+function flags(raw: ReadonlyPartialJSONObject) {
+  return {
+    saveAfterEdit: bool(raw.saveAfterEdit, DEFAULT_SETTINGS.saveAfterEdit),
+    confirmRemoveWithNote: bool(
+      raw.confirmRemoveWithNote,
+      DEFAULT_SETTINGS.confirmRemoveWithNote
+    ),
+    contextMenu: bool(raw.contextMenu, DEFAULT_SETTINGS.contextMenu)
+  };
+}
+
 /** Validated settings; anything malformed falls back to the default. */
 export function readSettings(
-  settings: ISettingRegistry.ISettings | null
+  settings: Pick<ISettingRegistry.ISettings, 'composite'> | null
 ): IHighlightSettings {
   if (!settings) {
     return DEFAULT_SETTINGS;
@@ -61,12 +73,7 @@ export function readSettings(
     palette,
     defaultColor: resolveDefaultColor(palette, raw.defaultColor),
     notePrefix: prefix(raw.notePrefix),
-    saveAfterEdit: bool(raw.saveAfterEdit, DEFAULT_SETTINGS.saveAfterEdit),
-    confirmRemoveWithNote: bool(
-      raw.confirmRemoveWithNote,
-      DEFAULT_SETTINGS.confirmRemoveWithNote
-    ),
-    contextMenu: bool(raw.contextMenu, DEFAULT_SETTINGS.contextMenu),
-    tooltipDelay: delay(raw.tooltipDelay)
+    tooltipDelay: delay(raw.tooltipDelay),
+    ...flags(raw)
   };
 }

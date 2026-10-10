@@ -2,7 +2,8 @@ import type { JupyterFrontEnd } from '@jupyterlab/application';
 import type { TranslationBundle } from '@jupyterlab/translation';
 import { IDisposable } from '@lumino/disposable';
 import { Menu } from '@lumino/widgets';
-import { CommandIds, MENU_RANK } from './constants';
+import type { CaptureStore } from './captures';
+import { CommandIds } from './constants';
 import type { HighlightRegistry } from './registry';
 
 const SELECTORS: readonly string[] = [
@@ -10,10 +11,15 @@ const SELECTORS: readonly string[] = [
   '.jp-Notebook .jp-MarkdownCell .jp-RenderedMarkdown'
 ];
 const CAPTURE_RELEASE_DELAY_MS = 0;
+const SUBMENU_RANK = 0;
 
 export interface IMenuDeps {
   readonly app: JupyterFrontEnd;
-  readonly registry: HighlightRegistry;
+  readonly registry: Pick<
+    HighlightRegistry,
+    'palette' | 'menuActions' | 'settings' | 'stateChanged'
+  >;
+  readonly captures: Pick<CaptureStore, 'release'>;
   readonly trans: TranslationBundle;
 }
 
@@ -86,7 +92,7 @@ export class HighlightMenu implements IDisposable {
         type: 'submenu',
         submenu: this._menu,
         selector,
-        rank: MENU_RANK
+        rank: SUBMENU_RANK
       })
     );
   }
@@ -100,7 +106,7 @@ export class HighlightMenu implements IDisposable {
     this._clearTimer();
     this._timer = window.setTimeout(() => {
       this._timer = null;
-      this._deps.registry.releaseCapture();
+      this._deps.captures.release();
     }, CAPTURE_RELEASE_DELAY_MS);
   }
 

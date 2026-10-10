@@ -17,8 +17,56 @@ interface IPluginSchema {
   properties: Record<string, { default: unknown }>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isShortcut(value: unknown): value is IShortcut {
+  return (
+    isRecord(value) &&
+    typeof value.command === 'string' &&
+    typeof value.selector === 'string' &&
+    Array.isArray(value.keys) &&
+    value.keys.every(key => typeof key === 'string')
+  );
+}
+
+function isDomain(value: unknown): value is { domain: string } {
+  return isRecord(value) && typeof value.domain === 'string';
+}
+
+function isSettingProperties(
+  value: unknown
+): value is Record<string, { default: unknown }> {
+  return isRecord(value) && Object.values(value).every(isRecord);
+}
+
+function parseSchema(text: string): IPluginSchema {
+  const parsed: unknown = JSON.parse(text);
+  if (!isRecord(parsed)) {
+    throw new Error('schema must be an object');
+  }
+  const shortcuts = parsed['jupyter.lab.shortcuts'];
+  const domain = parsed['jupyter.lab.internationalization'];
+  const { properties } = parsed;
+  if (
+    !Array.isArray(shortcuts) ||
+    !shortcuts.every(isShortcut) ||
+    !isDomain(domain) ||
+    !isSettingProperties(properties)
+  ) {
+    throw new Error('schema does not have the expected shape');
+  }
+  return {
+    ...parsed,
+    'jupyter.lab.shortcuts': shortcuts,
+    'jupyter.lab.internationalization': domain,
+    properties
+  };
+}
+
 const schemaPath = resolve(__dirname, '../../../schema/plugin.json');
-const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as IPluginSchema;
+const schema = parseSchema(readFileSync(schemaPath, 'utf8'));
 const ajv = new Ajv({ strict: false });
 
 describe('settings schema', () => {

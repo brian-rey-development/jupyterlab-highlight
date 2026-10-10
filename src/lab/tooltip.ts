@@ -2,10 +2,11 @@ import { IRenderMimeRegistry, MimeModel } from '@jupyterlab/rendermime';
 import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { IDisposable } from '@lumino/disposable';
 import { Widget } from '@lumino/widgets';
-import { Classes, MARKDOWN_MIME } from './constants';
-import { boxOf, create, positionNear } from './dom';
+import { Classes, KEYS, MARKDOWN_MIME, TOOLTIP_GRACE_MS } from './constants';
+import { create, firstBox, Timer } from './dom';
+import { attachFloating } from './floating';
 import { markTarget } from './interactions';
-import { noteOf } from './popover';
+import { noteOf } from './listing';
 import type { RenderedHosts } from './renderer';
 import type { IHighlightSettings } from './settings';
 import type { IDocumentAdapter } from './sources';
@@ -19,22 +20,45 @@ export interface ITooltipDeps {
   settings(): IHighlightSettings;
 }
 
+type WidgetRenderer = IRenderMime.IRenderer & Widget;
+
 interface IShown {
   readonly mark: HTMLElement;
-  readonly element: HTMLElement;
-  readonly renderer: IRenderMime.IRenderer & Widget;
+  readonly renderer: WidgetRenderer;
+  readonly floating: IDisposable;
 }
 
 function isWidgetRenderer(
   renderer: IRenderMime.IRenderer
-): renderer is IRenderMime.IRenderer & Widget {
+): renderer is WidgetRenderer {
   return renderer instanceof Widget;
 }
 
-/** Read-only preview of a note, shown after a short delay. */
+async function renderNote(
+  renderer: IRenderMime.IRenderer,
+  note: string
+): Promise<boolean> {
+  const model = new MimeModel({
+    data: { [MARKDOWN_MIME]: note },
+    trusted: false
+  });
+  try {
+    await renderer.renderModel(model);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Read-only preview of a note, shown after a short delay. Leaving the mark
+ * starts a grace period so the pointer can reach links inside the preview.
+ */
 export class NoteTooltip implements IDisposable {
-  private _timer: number | null = null;
+  private readonly _showTimer = new Timer();
+  private readonly _hideTimer = new Timer();
   private _generation = 0;
+  private _target: HTMLElement | null = null;
   private _shown: IShown | null = null;
   private _disposed = false;
 
@@ -45,27 +69,39 @@ export class NoteTooltip implements IDisposable {
   }
 
   show(adapter: IDocumentAdapter, mark: HTMLElement): void {
-    this.hide();
+    this._hideTimer.cancel();
+    if (this._target === mark) {
+      return;
+    }
+    this.hideNow();
+    this._target = mark;
     const generation = this._generation;
     const delay = this._deps.settings().tooltipDelay;
-    this._timer = window.setTimeout(() => {
-      this._timer = null;
-      void this._present(adapter, mark, generation);
-    }, delay);
+    this._showTimer.start(
+      () => void this._present(adapter, mark, generation),
+      delay
+    );
   }
 
   hide(): void {
-    this._generation += 1;
-    if (this._timer !== null) {
-      window.clearTimeout(this._timer);
-      this._timer = null;
+    if (!this._shown) {
+      this.hideNow();
+      return;
     }
+    this._hideTimer.start(() => this.hideNow(), TOOLTIP_GRACE_MS);
+  }
+
+  hideNow(): void {
+    this._generation += 1;
+    this._target = null;
+    this._showTimer.cancel();
+    this._hideTimer.cancel();
     this._remove();
   }
 
   dispose(): void {
     if (!this._disposed) {
-      this.hide();
+      this.hideNow();
       this._disposed = true;
     }
   }
@@ -76,43 +112,66 @@ export class NoteTooltip implements IDisposable {
     return target && state ? noteOf(state.analysis(), target.index).trim() : '';
   }
 
+  private _newRenderer(): WidgetRenderer | null {
+    // The caller owns the renderer and disposes it unless it is placed.
+    // eslint-disable-next-line jupyter/require-disposable-transfer
+    const renderer = this._deps.rendermime.createRenderer(MARKDOWN_MIME);
+    return isWidgetRenderer(renderer) ? renderer : null;
+  }
+
   private async _present(
     adapter: IDocumentAdapter,
     mark: HTMLElement,
     generation: number
   ): Promise<void> {
     const note = this._noteFor(adapter, mark);
-    const renderer =
-      note === '' ? null : this._deps.rendermime.createRenderer(MARKDOWN_MIME);
-    if (!renderer || !isWidgetRenderer(renderer)) {
+    const renderer = note === '' ? null : this._newRenderer();
+    if (!renderer) {
       return;
     }
-    const model = new MimeModel({
-      data: { [MARKDOWN_MIME]: note },
-      trusted: false
-    });
-    await renderer.renderModel(model);
-    if (generation !== this._generation || !mark.isConnected) {
-      renderer.dispose();
-      return;
+    let placed = false;
+    try {
+      placed = await this._renderAndPlace(renderer, note, mark, generation);
+    } finally {
+      if (!placed) {
+        renderer.dispose();
+      }
     }
-    this._place(mark, renderer);
   }
 
-  private _place(mark: HTMLElement, renderer: IShown['renderer']): void {
+  private async _renderAndPlace(
+    renderer: WidgetRenderer,
+    note: string,
+    mark: HTMLElement,
+    generation: number
+  ): Promise<boolean> {
+    const ready = await renderNote(renderer, note);
+    if (!ready || generation !== this._generation || !mark.isConnected) {
+      return false;
+    }
+    this._place(mark, renderer);
+    return true;
+  }
+
+  private _place(mark: HTMLElement, renderer: WidgetRenderer): void {
     const element = create('div', Classes.tooltipRoot, {
       id: TOOLTIP_ID,
       role: 'tooltip'
     });
     const body = create('div', Classes.tooltipBody);
-    element.style.position = 'fixed';
     element.appendChild(body);
+    element.addEventListener('pointerenter', () => this._hideTimer.cancel());
+    element.addEventListener('pointerleave', () => this.hide());
     document.body.appendChild(element);
     Widget.attach(renderer, body);
-    positionNear(element, boxOf(mark.getBoundingClientRect()));
+    const floating = attachFloating(
+      element,
+      () => firstBox(mark),
+      () => this.hideNow()
+    );
     mark.setAttribute(DESCRIBED_BY, TOOLTIP_ID);
     document.addEventListener('keydown', this._onKeyDown, true);
-    this._shown = { mark, element, renderer };
+    this._shown = { mark, renderer, floating };
   }
 
   private _remove(): void {
@@ -124,12 +183,12 @@ export class NoteTooltip implements IDisposable {
     document.removeEventListener('keydown', this._onKeyDown, true);
     shown.mark.removeAttribute(DESCRIBED_BY);
     shown.renderer.dispose();
-    shown.element.remove();
+    shown.floating.dispose();
   }
 
   private readonly _onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      this.hide();
+    if (event.key === KEYS.escape) {
+      this.hideNow();
     }
   };
 }

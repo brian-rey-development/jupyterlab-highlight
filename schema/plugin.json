@@ -2,7 +2,11 @@
   "title": "Highlight",
   "description": "Settings for jupyterlab-highlight.",
   "jupyter.lab.internationalization": {
-    "selectors": ["title", "description"],
+    "selectors": [
+      "title",
+      "description",
+      "properties/palette/default\\[\\d+\\]/label"
+    ],
     "domain": "jupyterlab_highlight"
   },
   "jupyter.lab.shortcuts": [
@@ -78,7 +82,7 @@
         },
         "pattern": {
           "title": "Underline pattern",
-          "description": "Underline style, so color is never the only distinction.",
+          "description": "Underline style that can tell colors apart without relying on color alone.",
           "type": "string",
           "enum": ["none", "solid", "dashed", "dotted", "double", "wavy"],
           "default": "none"
@@ -147,8 +151,8 @@
       "default": "hl-"
     },
     "saveAfterEdit": {
-      "title": "Save after edit",
-      "description": "Save the document right after a highlight or note changes.",
+      "title": "Save markdown files after edit",
+      "description": "Save a markdown file right after a highlight or note changes. Notebooks are never saved automatically.",
       "type": "boolean",
       "default": true
     },

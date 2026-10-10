@@ -1,5 +1,10 @@
+// @vitest-environment jsdom
+import './polyfill';
+// @vitest-environment jsdom
+import './polyfill';
 import { describe, expect, it } from 'vitest';
-import { listHighlights } from '../listing';
+import { analyze } from '../../core';
+import { listHighlights, noteOf } from '../listing';
 import { fakeAdapter, fakeSource } from './fakes';
 
 describe('listHighlights', () => {
@@ -36,8 +41,7 @@ describe('listHighlights', () => {
         fakeSource('plain', 3, true),
         fakeSource('==b==', 4, true)
       ],
-      'nb.ipynb',
-      true
+      { path: 'nb.ipynb', isNotebook: true }
     );
     const infos = listHighlights(adapter);
     expect(infos.map(i => [i.sourceIndex, i.index, i.path])).toEqual([
@@ -48,5 +52,21 @@ describe('listHighlights', () => {
 
   it('returns nothing for a document without sources', () => {
     expect(listHighlights(fakeAdapter([]))).toEqual([]);
+  });
+});
+
+describe('noteOf', () => {
+  const analysis = analyze(
+    '==a==[^hl-1] ==b== ==c==[^hl-2]\n\n[^hl-1]: first\n'
+  );
+
+  it('returns the markdown of the linked definition', () => {
+    expect(noteOf(analysis, 0)).toBe('first');
+  });
+
+  it('is empty without a note, with a missing definition or a bad index', () => {
+    expect(noteOf(analysis, 1)).toBe('');
+    expect(noteOf(analysis, 2)).toBe('');
+    expect(noteOf(analysis, 9)).toBe('');
   });
 });

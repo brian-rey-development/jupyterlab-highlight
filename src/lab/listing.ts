@@ -1,18 +1,17 @@
-import { DEFAULT_COLOR, IHighlight } from '../core';
+import { DEFAULT_COLOR, IAnalysis, IHighlight } from '../core';
 import type { IHighlightInfo } from '../tokens';
 import { ISegment, textSegment } from './selection';
 import type { IDocumentAdapter } from './sources';
 
-function infoOf(
+export function highlightInfo(
   path: string,
   segment: ISegment,
   highlight: IHighlight,
   defaultColor: string
 ): IHighlightInfo {
   const { source, definitions } = segment.analysis;
-  const definition = highlight.note
-    ? definitions.get(highlight.note.identifier)
-    : undefined;
+  const link = highlight.note;
+  const definition = link ? definitions.get(link.identifier) : undefined;
   return {
     path,
     sourceIndex: segment.source.index,
@@ -21,7 +20,7 @@ function infoOf(
     markdown: source.slice(highlight.content.start, highlight.content.end),
     color: highlight.color ?? defaultColor,
     note: definition?.markdown ?? null,
-    noteMissing: highlight.note !== null && definition === undefined
+    noteMissing: link !== null && definition === undefined
   };
 }
 
@@ -31,7 +30,7 @@ export function segmentHighlights(
   defaultColor: string
 ): IHighlightInfo[] {
   return segment.analysis.highlights.map(highlight =>
-    infoOf(path, segment, highlight, defaultColor)
+    highlightInfo(path, segment, highlight, defaultColor)
   );
 }
 
@@ -56,4 +55,11 @@ export function listHighlights(
     .flatMap(source =>
       segmentHighlights(adapter.path, textSegment(source), defaultColor)
     );
+}
+
+export function noteOf(analysis: IAnalysis, index: number): string {
+  const link = analysis.highlights[index]?.note;
+  return link
+    ? (analysis.definitions.get(link.identifier)?.markdown ?? '')
+    : '';
 }

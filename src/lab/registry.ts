@@ -1,7 +1,7 @@
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
 import { ISignal, Signal } from '@lumino/signaling';
 import type { Widget } from '@lumino/widgets';
-import { IPaletteEntry, sanitizePalette } from '../core';
+import { IPaletteEntry, toPaletteEntry } from '../core';
 import type {
   IHighlightChange,
   IHighlightColor,
@@ -10,17 +10,21 @@ import type {
   IHighlightRegistry,
   IHighlightSelection
 } from '../tokens';
-import { BUILTIN_RANK_LIMIT } from './constants';
 import { listHighlights, touchedHighlights } from './listing';
 import type { ICapture } from './selection';
 import { DEFAULT_SETTINGS, IHighlightSettings } from './settings';
 import type { IDocumentAdapter } from './sources';
 
 const LOG_PREFIX = 'jupyterlab-highlight';
+const FIRST_EXTERNAL_RANK = 100;
 
 export interface IRegistryDeps {
   adapterOf(widget: Widget): IDocumentAdapter | null;
-  liveCapture(): ICapture | null;
+  activeCapture(): ICapture | null;
+}
+
+interface IEntry<T> {
+  readonly value: T;
 }
 
 function samePalette(
@@ -41,15 +45,26 @@ function samePalette(
 }
 
 function effectiveRank(action: IHighlightMenuAction): number {
-  return Math.max(action.rank ?? BUILTIN_RANK_LIMIT, BUILTIN_RANK_LIMIT);
+  return Math.max(action.rank ?? FIRST_EXTERNAL_RANK, FIRST_EXTERNAL_RANK);
 }
 
-function byRank(a: IHighlightMenuAction, b: IHighlightMenuAction): number {
-  return effectiveRank(a) - effectiveRank(b);
+function byRank(
+  a: IEntry<IHighlightMenuAction>,
+  b: IEntry<IHighlightMenuAction>
+): number {
+  return effectiveRank(a.value) - effectiveRank(b.value);
 }
 
-function remove<T>(items: readonly T[], item: T): T[] {
-  return items.filter(candidate => candidate !== item);
+function without<T>(entries: readonly T[], entry: T): T[] {
+  return entries.filter(candidate => candidate !== entry);
+}
+
+function shadowed(
+  settings: IHighlightSettings,
+  entries: readonly IEntry<IHighlightColor>[]
+): IHighlightColor[] {
+  const taken = new Set(settings.palette.map(entry => entry.name));
+  return entries.map(e => e.value).filter(color => taken.has(color.name));
 }
 
 export class HighlightRegistry implements IHighlightRegistry, IDisposable {
@@ -62,9 +77,8 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
   );
   private readonly _stateChanged = new Signal<this, void>(this);
   private _settings: IHighlightSettings;
-  private _colors: readonly IHighlightColor[] = [];
-  private _actions: readonly IHighlightMenuAction[] = [];
-  private _capture: ICapture | null = null;
+  private _colors: readonly IEntry<IHighlightColor>[] = [];
+  private _actions: readonly IEntry<IHighlightMenuAction>[] = [];
   private _disposed = false;
 
   constructor(
@@ -83,7 +97,13 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
   }
 
   get palette(): readonly IHighlightColor[] {
-    return [...this._settings.palette, ...this._colors];
+    const hidden = new Set(
+      shadowed(this._settings, this._colors).map(color => color.name)
+    );
+    const runtime = this._colors
+      .map(entry => entry.value)
+      .filter(color => !hidden.has(color.name));
+    return [...this._settings.palette, ...runtime];
   }
 
   get defaultColor(): string {
@@ -106,14 +126,20 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
   }
 
   get menuActions(): readonly IHighlightMenuAction[] {
-    return [...this._actions].sort(byRank);
+    return [...this._actions].sort(byRank).map(entry => entry.value);
   }
 
   updateSettings(settings: IHighlightSettings): void {
+    const before = this.palette;
     const previous = this._settings;
     this._settings = settings;
+    shadowed(settings, this._colors).forEach(color =>
+      console.warn(
+        `${LOG_PREFIX}: color "${color.name}" is now defined in the settings, the runtime color is hidden.`
+      )
+    );
     const paletteMoved =
-      !samePalette(previous.palette, settings.palette) ||
+      !samePalette(before, this.palette) ||
       previous.defaultColor !== settings.defaultColor;
     if (paletteMoved) {
       this._paletteChanged.emit(this.palette);
@@ -122,30 +148,32 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
   }
 
   addColor(color: IHighlightColor): IDisposable {
-    const [valid] = sanitizePalette([color]);
-    const taken = this.palette.some(entry => entry.name === color.name);
-    if (taken || valid.name !== color.name) {
+    const valid = toPaletteEntry(color);
+    const taken = valid && this.palette.some(e => e.name === valid.name);
+    if (!valid || taken) {
       console.warn(
-        `${LOG_PREFIX}: color "${color.name}" is invalid or already exists, ignoring it.`
+        `${LOG_PREFIX}: color "${color?.name}" is invalid or already exists, ignoring it.`
       );
       return new DisposableDelegate(() => undefined);
     }
-    this._colors = [...this._colors, valid];
+    const entry = { value: valid };
+    this._colors = [...this._colors, entry];
     this._notifyPalette();
-    return new DisposableDelegate(() => this._removeColor(valid));
+    return new DisposableDelegate(() => this._removeColor(entry));
   }
 
   addMenuAction(action: IHighlightMenuAction): IDisposable {
-    this._actions = [...this._actions, action];
+    const entry = { value: action };
+    this._actions = [...this._actions, entry];
     this._stateChanged.emit();
     return new DisposableDelegate(() => {
-      this._actions = remove(this._actions, action);
+      this._actions = without(this._actions, entry);
       this._stateChanged.emit();
     });
   }
 
   currentSelection(): IHighlightSelection | null {
-    const capture = this.activeCapture();
+    const capture = this._deps.activeCapture();
     if (!capture) {
       return null;
     }
@@ -169,18 +197,6 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
     this._changed.emit(change);
   }
 
-  setCapture(capture: ICapture | null): void {
-    this._capture = capture;
-  }
-
-  releaseCapture(): void {
-    this._capture = null;
-  }
-
-  activeCapture(): ICapture | null {
-    return this._capture ?? this._deps.liveCapture();
-  }
-
   dispose(): void {
     if (this._disposed) {
       return;
@@ -188,15 +204,14 @@ export class HighlightRegistry implements IHighlightRegistry, IDisposable {
     this._disposed = true;
     this._colors = [];
     this._actions = [];
-    this._capture = null;
     Signal.clearData(this);
   }
 
-  private _removeColor(color: IHighlightColor): void {
-    if (this._disposed) {
+  private _removeColor(entry: IEntry<IHighlightColor>): void {
+    if (this._disposed || !this._colors.includes(entry)) {
       return;
     }
-    this._colors = remove(this._colors, color);
+    this._colors = without(this._colors, entry);
     this._notifyPalette();
   }
 
