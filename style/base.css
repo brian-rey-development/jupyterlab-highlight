@@ -3,6 +3,18 @@
 :root {
   --jp-hl-focus: 2px solid var(--jp-brand-color1);
   --jp-hl-z-index: 10000;
+
+  /* Filled controls: white on brand-color0 is about 4.6:1, brand-color1 is only 3.1:1. */
+  --jp-hl-accent: var(--jp-brand-color0);
+  --jp-hl-accent-hover: color-mix(
+    in srgb,
+    var(--jp-hl-accent) 80%,
+    var(--jp-ui-font-color0)
+  );
+}
+
+body[data-jp-theme-light='false'] {
+  --jp-hl-accent: var(--jp-brand-color1);
 }
 
 .jp-hl {
@@ -155,6 +167,36 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
   padding: 10px;
 }
 
+.jp-hl-Popover-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jp-hl-Popover-swatchLabel {
+  padding: 0 4px;
+  color: var(--jp-ui-font-color2);
+  font-size: var(--jp-ui-font-size0);
+}
+
+.jp-hl-Popover-swatchLabel:empty {
+  display: none;
+}
+
+.jp-hl-Popover-swatch[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.jp-hl-Popover-notice {
+  margin: 0;
+  color: var(--jp-error-color1);
+}
+
+.jp-hl-Popover-notice[hidden] {
+  display: none;
+}
+
 .jp-hl-Popover-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -228,19 +270,23 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
 }
 
 .jp-hl-Panel-chip[aria-pressed='true'] {
-  border-color: var(--jp-brand-color1);
-  background: var(--jp-brand-color1);
+  border-color: var(--jp-hl-accent);
+  background: var(--jp-hl-accent);
   color: var(--jp-ui-inverse-font-color1);
 }
 
+.jp-hl-Panel-chip[aria-pressed='true']:hover {
+  background: var(--jp-hl-accent-hover);
+}
+
 .jp-hl-Popover-actions .jp-hl-Popover-primary {
-  border-color: var(--jp-brand-color1);
-  background: var(--jp-brand-color1);
+  border-color: var(--jp-hl-accent);
+  background: var(--jp-hl-accent);
   color: var(--jp-ui-inverse-font-color1);
 }
 
 .jp-hl-Popover-actions .jp-hl-Popover-primary:hover:enabled {
-  background: var(--jp-brand-color0);
+  background: var(--jp-hl-accent-hover);
 }
 
 .jp-hl-Popover .jp-hl-Popover-danger {
@@ -262,6 +308,11 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
 
 .jp-hl-Popover-confirm span {
   flex: 1 1 100%;
+}
+
+.jp-hl-Popover-confirm [role='group'] {
+  display: flex;
+  gap: 6px;
 }
 
 .jp-hl-Tooltip {
@@ -382,7 +433,8 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
 }
 
 .jp-hl-Panel:focus-visible {
-  outline: none;
+  outline: var(--jp-hl-focus);
+  outline-offset: -2px;
 }
 
 @media (forced-colors: active) {
@@ -417,7 +469,9 @@ body[data-jp-theme-light='false'] .jp-hl-swatch {
 
   .jp-hl-Popover-swatch[aria-checked='true']::after,
   .jp-hl-Panel-chip[aria-pressed='true'],
-  .jp-hl-Popover-actions .jp-hl-Popover-primary {
+  .jp-hl-Panel-chip[aria-pressed='true']:hover,
+  .jp-hl-Popover-actions .jp-hl-Popover-primary,
+  .jp-hl-Popover-actions .jp-hl-Popover-primary:hover:enabled {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;

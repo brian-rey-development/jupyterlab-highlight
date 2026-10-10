@@ -1,8 +1,14 @@
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
 import { ISignal, Signal } from '@lumino/signaling';
 
+export interface IFloatingLayer {
+  readonly changed: ISignal<unknown, boolean>;
+  readonly hasEditor: boolean;
+  enterEditor(): IDisposable;
+}
+
 /** Tracks open editors so the hover preview never competes with them. */
-export class FloatingLayer {
+class FloatingLayer implements IFloatingLayer {
   private _open = 0;
   private readonly _changed = new Signal<this, boolean>(this);
 
@@ -24,4 +30,4 @@ export class FloatingLayer {
   }
 }
 
-export const floatingLayer = new FloatingLayer();
+export const floatingLayer: IFloatingLayer = new FloatingLayer();

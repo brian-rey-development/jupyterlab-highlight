@@ -1,55 +1,34 @@
-import { IRenderMimeRegistry, MimeModel } from '@jupyterlab/rendermime';
-import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
+import type { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { IDisposable } from '@lumino/disposable';
 import { Widget } from '@lumino/widgets';
-import { Classes, KEYS, MARKDOWN_MIME, TOOLTIP_GRACE_MS } from './constants';
+import { Classes, EXTENSION_ID, KEYS, TOOLTIP_GRACE_MS } from './constants';
 import { attachFloating } from './floating';
 import { floatingLayer } from './floating-layer';
 import { firstBox } from './geometry';
-import { noteOf } from './listing';
-import { markTarget } from './marks';
-import type { RenderedHosts } from './renderer';
+import type { RenderedHosts } from './hosts';
 import type { IDocumentAdapter } from './sources';
 import { Timer } from './timer';
+import {
+  newRenderer,
+  noteFor,
+  renderNote,
+  WidgetRenderer
+} from './tooltip-render';
 import { create } from './ui';
-import type { ISettingsSource } from './ui-deps';
+import type { ISettingsSource } from './settings';
 
 const TOOLTIP_ID = 'jp-hl-tooltip';
 const DESCRIBED_BY = 'aria-describedby';
 
 export interface ITooltipDeps extends ISettingsSource {
-  readonly rendermime: IRenderMimeRegistry;
+  readonly rendermime: Pick<IRenderMimeRegistry, 'createRenderer'>;
   readonly hosts: RenderedHosts;
 }
-
-type WidgetRenderer = IRenderMime.IRenderer & Widget;
 
 interface IShown {
   readonly mark: HTMLElement;
   readonly renderer: WidgetRenderer;
   readonly floating: IDisposable;
-}
-
-function isWidgetRenderer(
-  renderer: IRenderMime.IRenderer
-): renderer is WidgetRenderer {
-  return renderer instanceof Widget;
-}
-
-async function renderNote(
-  renderer: IRenderMime.IRenderer,
-  note: string
-): Promise<boolean> {
-  const model = new MimeModel({
-    data: { [MARKDOWN_MIME]: note },
-    trusted: false
-  });
-  try {
-    await renderer.renderModel(model);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -60,6 +39,7 @@ export class NoteTooltip implements IDisposable {
   private readonly _showTimer = new Timer();
   private readonly _hideTimer = new Timer();
   private _generation = 0;
+  private _reported = false;
   private _target: HTMLElement | null = null;
   private _shown: IShown | null = null;
   private _disposed = false;
@@ -84,10 +64,9 @@ export class NoteTooltip implements IDisposable {
     this._target = mark;
     const generation = this._generation;
     const delay = this._deps.settings().tooltipDelay;
-    this._showTimer.start(
-      () => void this._present(adapter, mark, generation),
-      delay
-    );
+    this._showTimer.start(() => {
+      void this._present(adapter, mark, generation);
+    }, delay);
   }
 
   hide(): void {
@@ -120,36 +99,29 @@ export class NoteTooltip implements IDisposable {
     }
   }
 
-  private _noteFor(adapter: IDocumentAdapter, mark: HTMLElement): string {
-    const target = markTarget(adapter, this._deps.hosts, mark);
-    const state = target && this._deps.hosts.get(target.host);
-    return target && state ? noteOf(state.analysis(), target.index).trim() : '';
-  }
-
-  private _newRenderer(): WidgetRenderer | null {
-    // The caller owns the renderer and disposes it unless it is placed.
-    // eslint-disable-next-line jupyter/require-disposable-transfer
-    const renderer = this._deps.rendermime.createRenderer(MARKDOWN_MIME);
-    return isWidgetRenderer(renderer) ? renderer : null;
-  }
-
   private async _present(
     adapter: IDocumentAdapter,
     mark: HTMLElement,
     generation: number
   ): Promise<void> {
-    const note = this._noteFor(adapter, mark);
-    const renderer = note === '' ? null : this._newRenderer();
-    if (!renderer) {
-      return;
-    }
-    let placed = false;
+    let renderer: WidgetRenderer | null = null;
     try {
-      placed = await this._renderAndPlace(renderer, note, mark, generation);
-    } finally {
-      if (!placed) {
-        renderer.dispose();
-      }
+      const note = noteFor(adapter, this._deps.hosts, mark);
+      renderer = note === '' ? null : newRenderer(this._deps.rendermime);
+      const placed =
+        renderer &&
+        (await this._renderAndPlace(renderer, note, mark, generation));
+      renderer = placed ? null : renderer;
+    } catch (error) {
+      this._report(error);
+    }
+    renderer?.dispose();
+  }
+
+  private _report(error: unknown): void {
+    if (!this._reported) {
+      this._reported = true;
+      console.error(`${EXTENSION_ID}: the note preview failed.`, error);
     }
   }
 
@@ -159,8 +131,8 @@ export class NoteTooltip implements IDisposable {
     mark: HTMLElement,
     generation: number
   ): Promise<boolean> {
-    const ready = await renderNote(renderer, note);
-    if (!ready || generation !== this._generation || !mark.isConnected) {
+    await renderNote(renderer, note);
+    if (generation !== this._generation || !mark.isConnected) {
       return false;
     }
     this._place(mark, renderer);

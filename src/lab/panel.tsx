@@ -8,8 +8,6 @@ import { PanelView } from './panel-view';
 import type { IDocumentAdapter } from './sources';
 import { Timer } from './timer';
 
-export type { IPanelDeps } from './panel-deps';
-
 /** Does no work while hidden and refreshes when shown again. */
 export class HighlightPanel extends ReactWidget {
   private _adapter: IDocumentAdapter | null = null;
@@ -32,10 +30,12 @@ export class HighlightPanel extends ReactWidget {
   }
 
   setAdapter(adapter: IDocumentAdapter | null): void {
-    this._adapter?.changed.disconnect(this._schedule, this);
-    this._adapter = adapter;
-    adapter?.changed.connect(this._schedule, this);
-    this._cache.clear();
+    if (adapter !== this._adapter) {
+      this._adapter?.changed.disconnect(this._schedule, this);
+      this._adapter = adapter;
+      adapter?.changed.connect(this._schedule, this);
+      this._cache.clear();
+    }
     this._refresh();
   }
 

@@ -2,12 +2,13 @@ import type { TranslationBundle } from '@jupyterlab/translation';
 import React, { useState } from 'react';
 import type { IPaletteEntry } from '../core';
 import { Classes } from './constants';
-import { ButtonRow, Chip, IButtonSpec } from './panel-controls';
+import { ButtonId, ButtonRow, Chip, IButtonSpec } from './panel-controls';
 import type { IPanelData, IRow } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
-import { HighlightList, Orphans } from './panel-rows';
+import { Orphans } from './panel-orphans';
+import { HighlightList } from './panel-rows';
+import { skippedText, statusText } from './panel-status';
 import type { IDocumentAdapter } from './sources';
-import type { ButtonId } from './ui-constants';
 
 interface IViewProps {
   readonly deps: IPanelDeps;
@@ -89,19 +90,6 @@ function exportSpecs(
   ];
 }
 
-function statusText(trans: TranslationBundle, data: IPanelData): string {
-  if (!data.adapter) {
-    return trans.__(
-      'Open a markdown file or a notebook to see its highlights.'
-    );
-  }
-  return data.rows.length === 0 && data.orphans.length === 0
-    ? trans.__(
-        'No highlights yet. Select text in rendered markdown and choose Highlight.'
-      )
-    : '';
-}
-
 function PanelHeader(props: IViewProps & IFilterState): React.ReactElement {
   const { deps, data, filter, setFilter } = props;
   return (
@@ -168,12 +156,8 @@ export function PanelView(props: IViewProps): React.ReactElement {
         {statusText(deps.trans, data)}
       </p>
       {adapter && listed && <PanelContent {...props} adapter={adapter} />}
-      {data.skipped > 0 && (
-        <p className={Classes.panelEmpty}>
-          {deps.trans.__(
-            'Some content is too large to analyze and is not listed.'
-          )}
-        </p>
+      {data.skipped.length > 0 && (
+        <p className={Classes.panelEmpty}>{skippedText(deps.trans, data)}</p>
       )}
     </>
   );

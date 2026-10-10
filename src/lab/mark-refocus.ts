@@ -1,7 +1,7 @@
 import { IDisposable } from '@lumino/disposable';
 import { REFOCUS_WINDOW_MS } from './constants';
 import { findMark, IMarkAddress } from './marks';
-import type { RenderedHosts } from './renderer';
+import type { RenderedHosts } from './hosts';
 import type { IDocumentAdapter } from './sources';
 import { Timer } from './timer';
 

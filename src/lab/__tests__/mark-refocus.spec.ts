@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
 /* eslint-disable jupyter/require-disposable-ownership -- each refocus disposes itself or is disposed in its test */
-import './polyfill';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyze } from '../../core';
 import { REFOCUS_WINDOW_MS } from '../constants';

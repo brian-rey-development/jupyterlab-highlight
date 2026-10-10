@@ -1,11 +1,13 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
 import { IDisposable } from '@lumino/disposable';
 import type { IPaletteEntry } from '../core';
-import { ATTENTION_DURATION_MS, Classes, NOTE_FIELD_ROWS } from './constants';
+import { ATTENTION_DURATION_MS, Classes } from './constants';
 import { keyIntent } from './keys';
+import { isIdle } from './mark-refocus';
+import { assembleParts } from './popover-parts';
 import { SwatchGroup } from './popover-swatches';
 import { Timer } from './timer';
-import { create, focusSoon } from './ui';
+import { focusSoon } from './ui';
 
 export interface IViewHandlers {
   save(): void;
@@ -23,41 +25,13 @@ export interface IViewOptions {
   readonly handlers: IViewHandlers;
 }
 
-function button(
-  label: string,
-  className: string,
-  onClick: () => void
-): HTMLButtonElement {
-  const element = create('button', className, { type: 'button' });
-  element.textContent = label;
-  element.addEventListener('click', onClick);
-  return element;
-}
-
-function buildField(options: IViewOptions): HTMLTextAreaElement {
-  const field = create('textarea', Classes.popoverField, {
-    rows: String(NOTE_FIELD_ROWS),
-    'aria-label': options.trans.__('Note'),
-    placeholder: options.trans.__('Write a note in markdown')
-  });
-  field.value = options.note;
-  return field;
-}
-
-function buildRoot(trans: TranslationBundle): HTMLElement {
-  return create('div', Classes.popover, {
-    role: 'dialog',
-    'aria-modal': 'false',
-    'aria-label': trans.__('Highlight note')
-  });
-}
-
 export class PopoverView implements IDisposable {
   readonly root: HTMLElement;
   private readonly _field: HTMLTextAreaElement;
   private readonly _swatches: SwatchGroup;
   private readonly _confirm: HTMLElement;
   private readonly _confirmButtons: HTMLButtonElement[];
+  private readonly _notice: HTMLElement;
   private readonly _guarded: HTMLButtonElement[];
   private readonly _timer = new Timer();
   private _discard: (() => void) | null = null;
@@ -66,21 +40,19 @@ export class PopoverView implements IDisposable {
   private _disposed = false;
 
   constructor(private readonly _options: IViewOptions) {
-    const { trans, handlers } = _options;
+    const parts = assembleParts(_options, {
+      keep: () => this.keepEditing(),
+      discard: () => this._confirmDiscard(),
+      edited: () => this._dismissMessages()
+    });
+    this.root = parts.root;
+    this._swatches = parts.swatches;
+    this._field = parts.field;
+    this._confirm = parts.confirm.box;
+    this._confirmButtons = parts.confirm.buttons;
+    this._notice = parts.notice;
+    this._guarded = parts.actions;
     this._color = _options.color;
-    this.root = buildRoot(trans);
-    this._swatches = new SwatchGroup(trans, _options.palette, handlers.pick);
-    this._field = buildField(_options);
-    this._field.addEventListener('input', () => this._dismissConfirm());
-    this._confirmButtons = this._buildConfirmButtons();
-    this._confirm = this._buildConfirm();
-    this._guarded = this._buildButtons();
-    this.root.append(
-      this._swatches.element,
-      this._field,
-      this._confirm,
-      this._buildActions()
-    );
     this.root.addEventListener('keydown', event => this._onKeyDown(event));
     this.setColor(_options.color);
   }
@@ -117,7 +89,7 @@ export class PopoverView implements IDisposable {
   setColor(color: string): void {
     this._color = color;
     this._swatches.select(color);
-    this._dismissConfirm();
+    this._dismissMessages();
   }
 
   setBusy(busy: boolean): void {
@@ -125,9 +97,17 @@ export class PopoverView implements IDisposable {
     [...this._guarded, ...this._confirmButtons].forEach(
       element => (element.disabled = busy)
     );
-    if (!busy && document.activeElement === document.body) {
+    this._field.readOnly = busy;
+    this._swatches.setDisabled(busy);
+    this.root.setAttribute('aria-busy', String(busy));
+    if (!busy && isIdle()) {
       this.focus();
     }
+  }
+
+  showChanged(): void {
+    this._dismissMessages();
+    this._notice.hidden = false;
   }
 
   pulse(): void {
@@ -153,7 +133,7 @@ export class PopoverView implements IDisposable {
   }
 
   keepEditing(): void {
-    this._dismissConfirm();
+    this._dismissMessages();
     this.focus();
   }
 
@@ -163,51 +143,16 @@ export class PopoverView implements IDisposable {
     this.root.remove();
   }
 
-  private _dismissConfirm(): void {
+  private _dismissMessages(): void {
     this._discard = null;
     this._confirm.hidden = true;
+    this._notice.hidden = true;
   }
 
-  private _buildConfirmButtons(): HTMLButtonElement[] {
-    const { trans } = this._options;
-    return [
-      button(trans.__('Keep editing'), '', () => this.keepEditing()),
-      button(trans.__('Discard'), Classes.popoverDanger, () => {
-        if (!this._busy) {
-          this._discard?.();
-        }
-      })
-    ];
-  }
-
-  private _buildConfirm(): HTMLElement {
-    const { trans } = this._options;
-    const box = create('div', Classes.popoverConfirm, { role: 'alert' });
-    const text = create('span', '');
-    text.textContent = trans.__('Discard your changes?');
-    box.hidden = true;
-    box.append(text, ...this._confirmButtons);
-    return box;
-  }
-
-  private _buildButtons(): HTMLButtonElement[] {
-    const { trans, handlers, canRemove } = this._options;
-    const save = button(trans.__('Save'), Classes.popoverPrimary, () =>
-      handlers.save()
-    );
-    const cancel = button(trans.__('Cancel'), '', () => handlers.cancel());
-    const remove = button(
-      trans.__('Remove highlight'),
-      Classes.popoverDanger,
-      () => handlers.remove()
-    );
-    return [save, cancel, ...(canRemove ? [remove] : [])];
-  }
-
-  private _buildActions(): HTMLElement {
-    const actions = create('div', Classes.popoverActions);
-    actions.append(...this._guarded);
-    return actions;
+  private _confirmDiscard(): void {
+    if (!this._busy) {
+      this._discard?.();
+    }
   }
 
   private _onKeyDown(event: KeyboardEvent): void {
@@ -223,7 +168,7 @@ export class PopoverView implements IDisposable {
     }
     if (intent === 'cancel') {
       handlers.cancel();
-    } else {
+    } else if (!this.isAskingDiscard) {
       handlers.save();
     }
   }

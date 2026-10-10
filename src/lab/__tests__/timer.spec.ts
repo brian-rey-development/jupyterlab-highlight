@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /* eslint-disable jupyter/require-disposable-ownership, jupyter/require-disposable-transfer -- timers are disposed in afterEach */
 import { DisposableSet } from '@lumino/disposable';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -44,7 +43,18 @@ describe('Timer', () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
-  it('does nothing after cancel or dispose', () => {
+  it('does nothing after cancel', () => {
+    fakeClock();
+    const task = vi.fn();
+    const timer = newTimer();
+    timer.start(task, 100);
+    timer.cancel();
+    vi.advanceTimersByTime(200);
+    expect(task).not.toHaveBeenCalled();
+    expect(timer.isDisposed).toBe(false);
+  });
+
+  it('does nothing after dispose', () => {
     fakeClock();
     const task = vi.fn();
     const timer = newTimer();

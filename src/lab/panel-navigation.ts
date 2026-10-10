@@ -2,6 +2,7 @@ import { findMark } from './marks';
 import type { IRow } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
+import { isStale } from './steps';
 import { flash, focusSoon } from './ui';
 
 function currentSource(
@@ -16,7 +17,7 @@ function currentSource(
     deps.actions.notify('not-rendered');
     return null;
   }
-  if (source.text() !== row.segment.text) {
+  if (isStale(source, row.segment.text)) {
     deps.actions.notify('stale');
     return null;
   }

@@ -1,7 +1,7 @@
-import { renderedOffset } from '../core';
 import { RENDERED_SELECTOR } from './constants';
 import { closestElement } from './ui';
-import type { RenderedHosts } from './renderer';
+import type { RenderedHosts } from './hosts';
+import { offsetIn } from './segments';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
 export interface IMarkTarget {
@@ -37,10 +37,7 @@ export function findMark(
   if (!source || !state) {
     return null;
   }
-  const text = source.text();
-  const current = source.isCell
-    ? text === state.source
-    : renderedOffset(text, state.source) !== null;
+  const current = offsetIn(source, source.text(), state.source) !== null;
   return current ? (state.marks[index] ?? null) : null;
 }
 

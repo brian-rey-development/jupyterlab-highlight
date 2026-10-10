@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { nullTranslator } from '@jupyterlab/translation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PALETTE } from '../../core';
@@ -157,11 +156,69 @@ describe('PopoverView', () => {
     expect(document.activeElement).toBe(view.root.querySelector('textarea'));
   });
 
-  it('reports disposal from its own flag', () => {
+  it('removes itself and stops its timers when disposed', () => {
+    vi.useFakeTimers();
     const { view } = createView();
-    expect(view.isDisposed).toBe(false);
+    view.pulse();
     view.dispose();
+    expect(document.body.contains(view.root)).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(view.root.classList.contains('jp-hl-attention')).toBe(true);
     expect(view.isDisposed).toBe(true);
+  });
+
+  it('ignores Ctrl Enter while it asks to discard', () => {
+    const { view, handlers } = createView();
+    view.askDiscard(vi.fn());
+    const event = press(view, { key: 'Enter', metaKey: true });
+    expect(event.defaultPrevented).toBe(true);
+    expect(handlers.save).not.toHaveBeenCalled();
+    view.keepEditing();
+    press(view, { key: 'Enter', metaKey: true });
+    expect(handlers.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks the note and the colors while busy so typing is not lost', () => {
+    const { view, handlers } = createView();
+    const field = view.root.querySelector('textarea');
+    const radios = Array.from(
+      view.root.querySelectorAll<HTMLElement>('[role="radio"]')
+    );
+    view.setBusy(true);
+    expect(field?.readOnly).toBe(true);
+    expect(view.root.getAttribute('aria-busy')).toBe('true');
+    expect(radios.every(r => r.getAttribute('aria-disabled') === 'true')).toBe(
+      true
+    );
+    radios[1].click();
+    expect(handlers.pick).not.toHaveBeenCalled();
+    view.setBusy(false);
+    expect(field?.readOnly).toBe(false);
+    expect(view.root.getAttribute('aria-busy')).toBe('false');
+    radios[1].click();
+    expect(handlers.pick).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the alert on the question and groups the discard buttons', () => {
+    const { view } = createView();
+    const box = view.root.querySelector('.jp-hl-Popover-confirm');
+    expect(box?.getAttribute('role')).toBeNull();
+    expect(box?.querySelector('[role="alert"]')?.tagName).toBe('SPAN');
+    const group = box?.querySelector('[role="group"]');
+    expect(group?.getAttribute('aria-label')).toBe('Discard your changes?');
+    expect(group?.querySelectorAll('button')).toHaveLength(2);
+  });
+
+  it('shows the changed notice until the draft is edited', () => {
+    const { view } = createView();
+    const notice = view.root.querySelector<HTMLElement>(
+      '.jp-hl-Popover-notice'
+    );
+    expect(notice?.hidden).toBe(true);
+    view.showChanged();
+    expect(notice?.hidden).toBe(false);
+    view.root.querySelector('textarea')?.dispatchEvent(new Event('input'));
+    expect(notice?.hidden).toBe(true);
   });
 
   it('keeps one swatch tabbable when no color matches', () => {

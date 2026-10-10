@@ -6,7 +6,7 @@ import {
   MISSING_NOTE_CLASS
 } from '../core';
 import { Classes } from './constants';
-import type { Decorator } from './renderer';
+import type { Decorator } from './hosts';
 
 export interface IDecoratorDeps {
   readonly trans: TranslationBundle;
@@ -45,12 +45,10 @@ function accessibleName(mark: HTMLElement, deps: IDecoratorDeps): string {
 }
 
 function decorate(mark: HTMLElement, deps: IDecoratorDeps): void {
-  if (mark.querySelector('a') !== null) {
-    return;
-  }
+  const holdsLink = mark.querySelector('a') !== null;
   mark.classList.add(Classes.interactive);
   mark.setAttribute('tabindex', '0');
-  mark.setAttribute('role', 'button');
+  mark.setAttribute('role', holdsLink ? 'group' : 'button');
   mark.setAttribute('aria-roledescription', deps.trans.__('highlight'));
   mark.setAttribute('aria-label', accessibleName(mark, deps));
 }

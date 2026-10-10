@@ -1,8 +1,8 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  focusIndex,
   IMarkSession,
+  liveSession,
   markSession,
   pendingSession,
   saveSession
@@ -127,5 +127,62 @@ describe('pending session', () => {
       'green',
       'why'
     );
+  });
+});
+
+describe('liveSession', () => {
+  const hosts = new RenderedHosts(() => undefined);
+
+  it('keeps a current session as it is', () => {
+    const open = session();
+    expect(liveSession(hosts, open)).toEqual(open);
+  });
+
+  it('re-resolves a mark session on the changed source', () => {
+    const open = session();
+    open.segment.source.text = () => `intro\n\n${NOTED}`;
+    const live = liveSession(hosts, open);
+    expect(live?.segment.text).toBe(`intro\n\n${NOTED}`);
+  });
+
+  it('refuses a mark session whose highlight changed', () => {
+    const open = session();
+    open.segment.source.text = () => NOTED.replace('==a==', '==z==');
+    expect(liveSession(hosts, open)).toBeNull();
+  });
+
+  it('refuses a pending session once the source changed', () => {
+    const segment = { ...snapshot('plain'), range: { start: 0, end: 5 } };
+    const pending = pendingSession({
+      adapter: fakeAdapter([segment.source]),
+      segments: [segment],
+      text: 'plain',
+      failure: null
+    });
+    if (!pending) {
+      throw new Error('expected a pending session');
+    }
+    expect(liveSession(hosts, pending)).toBe(pending);
+    segment.source.text = () => 'plain, changed';
+    expect(liveSession(hosts, pending)).toBeNull();
+  });
+});
+
+describe('focusIndex', () => {
+  it('is the ordinal of an edited highlight', () => {
+    expect(focusIndex(session(NOTED, 1))).toBe(1);
+  });
+
+  it('counts the highlights before a new one', () => {
+    const base = snapshot('==a== ==b== plain');
+    const start = '==a== ==b== plain'.indexOf('plain');
+    const segment = { ...base, range: { start, end: start + 5 } };
+    const pending = pendingSession({
+      adapter: fakeAdapter([segment.source]),
+      segments: [segment],
+      text: 'plain',
+      failure: null
+    });
+    expect(pending && focusIndex(pending)).toBe(2);
   });
 });

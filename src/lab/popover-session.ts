@@ -1,10 +1,13 @@
-import type { IRange } from '../core';
+import { IRange, wholeRange } from '../core';
 import type { HighlightActions } from './actions';
+import type { RenderedHosts } from './hosts';
 import { noteOf } from './listing';
 import type { Problem } from './messages';
+import { resolveLive } from './note-save';
 import type { PopoverView } from './popover-view';
 import type { ICapture, ISegment } from './selection';
 import type { IDocumentAdapter } from './sources';
+import { isCurrent } from './steps';
 
 export interface IMarkSession {
   readonly kind: 'mark';
@@ -120,4 +123,32 @@ export function saveSession(
     view.color,
     view.note
   );
+}
+
+export function liveMark(
+  hosts: RenderedHosts,
+  session: IMarkSession
+): IMarkSession | null {
+  const live = resolveLive(hosts, session.segment, session.index);
+  return live && { ...session, segment: live.segment };
+}
+
+export function liveSession(
+  hosts: RenderedHosts,
+  session: Session
+): Session | null {
+  if (session.kind === 'mark') {
+    return liveMark(hosts, session);
+  }
+  return isCurrent(session.segment) ? session : null;
+}
+
+export function focusIndex(session: Session): number {
+  if (session.kind === 'mark') {
+    return session.index;
+  }
+  const { start } = session.range;
+  return session.segment.analysis.highlights.filter(
+    h => wholeRange(h).end <= start
+  ).length;
 }

@@ -1,13 +1,9 @@
 export const REFOCUS_SAME_OFFSETS: readonly number[] = [0];
 export const REFOCUS_AFTER_REMOVE_OFFSETS: readonly number[] = [0, -1];
-export const POINTER_GRACE_MS = 300;
-
-export type ButtonId =
-  | 'edit'
-  | 'remove'
-  | 'copy'
-  | 'save'
-  | 'cancel'
-  | 'keep'
-  | 'discard'
-  | 'delete';
+export const EDGE_KEYS = { home: 'Home', end: 'End' } as const;
+export const SWATCH_LABEL_CLASS = 'jp-hl-Popover-swatchLabel';
+export const SWATCH_COLUMN_CLASS = 'jp-hl-Popover-colors';
+export const NOTICE_CLASS = 'jp-hl-Popover-notice';
+export const SEGMENT_CACHE_MAX_ENTRIES = 256;
+export const SEGMENT_CACHE_MAX_CHARS = 1_000_000;
+export const MAX_SKIPPED_LISTED = 8;

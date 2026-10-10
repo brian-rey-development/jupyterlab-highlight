@@ -3,8 +3,8 @@ import type { ISignal } from '@lumino/signaling';
 import type { IPaletteEntry } from '../core';
 import type { HighlightActions } from './actions';
 import type { IExporter } from './export';
-import type { RenderedHosts } from './renderer';
-import type { IPaletteSource, ISettingsSource } from './ui-deps';
+import type { RenderedHosts } from './hosts';
+import type { IPaletteSource, ISettingsSource } from './settings';
 
 export interface IPanelDeps extends IPaletteSource, ISettingsSource {
   readonly actions: HighlightActions;

@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-import './polyfill';
 import { describe, expect, it } from 'vitest';
 import { MAX_ANALYZE_LENGTH } from '../../core';
 import { collect, EMPTY_DATA, SegmentCache } from '../panel-data';
@@ -35,6 +33,34 @@ describe('SegmentCache', () => {
   it('returns null for a source too large to analyze', () => {
     const huge = 'a'.repeat(MAX_ANALYZE_LENGTH + 1);
     expect(newCache().segmentOf(editable(huge))).toBeNull();
+  });
+});
+
+describe('SegmentCache bounds', () => {
+  const hosts = new RenderedHosts(() => undefined);
+
+  it('evicts the oldest entries past the count bound', () => {
+    const cache = new SegmentCache(hosts, 2);
+    [0, 1, 2].forEach(i => cache.segmentOf(editable(`==${i}==`, i)));
+    expect(cache.size).toBe(2);
+  });
+
+  it('evicts by total text length', () => {
+    const cache = new SegmentCache(hosts, 10, 12);
+    cache.segmentOf(editable('==aaaaa==', 0));
+    cache.segmentOf(editable('==bbbbb==', 1));
+    expect(cache.size).toBe(1);
+  });
+
+  it('keeps recently used entries', () => {
+    const cache = new SegmentCache(hosts, 2);
+    const first = editable('==a==', 0);
+    const before = cache.segmentOf(first);
+    cache.segmentOf(editable('==b==', 1));
+    cache.segmentOf(first);
+    cache.segmentOf(editable('==c==', 2));
+    expect(cache.segmentOf(first)?.analysis).toBe(before?.analysis);
+    expect(cache.size).toBe(2);
   });
 });
 
@@ -76,11 +102,20 @@ describe('collect', () => {
     expect(data.orphans[0].segment).toBe(data.rows[0].segment);
   });
 
-  it('skips a source that cannot be analyzed and counts it', () => {
-    const huge = 'a'.repeat(MAX_ANALYZE_LENGTH + 1);
-    const adapter = fakeAdapter([editable('==a==', 0), editable(huge, 1)]);
+  it('skips a source that cannot be analyzed and reports its index', () => {
+    const huge = `==${'a'.repeat(MAX_ANALYZE_LENGTH)}==`;
+    const adapter = fakeAdapter([editable('==a==', 0), editable(huge, 4)]);
     const data = collect(adapter, newCache(), 'yellow');
     expect(data.rows).toHaveLength(1);
-    expect(data.skipped).toBe(1);
+    expect(data.skipped).toEqual([4]);
+  });
+
+  it('does not build segments for sources without any syntax', () => {
+    const plain = 'a'.repeat(MAX_ANALYZE_LENGTH + 1);
+    const cache = newCache();
+    const adapter = fakeAdapter([editable('==a==', 0), editable(plain, 1)]);
+    const data = collect(adapter, cache, 'yellow');
+    expect(data.skipped).toEqual([]);
+    expect(cache.size).toBe(1);
   });
 });
