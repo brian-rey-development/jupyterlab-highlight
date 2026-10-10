@@ -1,8 +1,10 @@
-import { contrastRatio, parseColor } from '../contrast';
+import { parseColor } from '../contrast';
+import { contrastRatio } from './contrast-helpers';
 import { studySheet } from '../export';
 import {
   DEFAULT_PALETTE,
   paletteStylesheet,
+  labelOf,
   resolveDefaultColor,
   sanitizePalette,
   toPaletteEntry
@@ -110,6 +112,14 @@ describe('palette settings', () => {
     expect(css).toContain(
       "body[data-jp-theme-light='false'] .jp-hl.jp-hl-c-yellow"
     );
+  });
+});
+
+describe('labelOf', () => {
+  it('returns the label of the entry, else the name itself', () => {
+    expect(labelOf(DEFAULT_PALETTE, 'green')).toBe('Definition');
+    expect(labelOf(DEFAULT_PALETTE, 'teal')).toBe('teal');
+    expect(labelOf([], 'yellow')).toBe('yellow');
   });
 });
 

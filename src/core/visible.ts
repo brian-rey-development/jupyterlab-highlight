@@ -3,6 +3,7 @@ import { ICharSpan, mapValue } from './charmap';
 import type { IVisibleToken } from './model';
 import { IRange } from './range';
 import { childrenOf, nodeRange } from './tree';
+import { MASK_ON } from './mask';
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const SKIPPED = new Set([
@@ -59,7 +60,7 @@ function emitText(
 ): void {
   const spans = emitter.ctx.spans.get(node) ?? [];
   spans.forEach((span, index) => {
-    if (emitter.ctx.hidden[span.start] !== 1) {
+    if (emitter.ctx.hidden[span.start] !== MASK_ON) {
       pushChar(emitter, node.value[index], span, container);
     }
   });
@@ -113,7 +114,7 @@ function emitFootnote(
   node: Nodes,
   container: number | null
 ): boolean {
-  if (emitter.ctx.hidden[nodeRange(node).start] === 1) {
+  if (emitter.ctx.hidden[nodeRange(node).start] === MASK_ON) {
     return true;
   }
   if (node.type === 'footnoteReference') {
@@ -168,6 +169,13 @@ function emitTree(emitter: IEmitter, root: Nodes): void {
   }
 }
 
+function sortedByStart(tokens: IVisibleToken[]): IVisibleToken[] {
+  const ordered = tokens.every(
+    (t, i) => i === 0 || tokens[i - 1].start <= t.start
+  );
+  return ordered ? tokens : tokens.sort((a, b) => a.start - b.start);
+}
+
 /**
  * The text a reader sees once the document is rendered, in order, with
  * every character tied to the source range that produced it. Math is
@@ -179,7 +187,7 @@ export function visibleTokens(
 ): IVisibleToken[] {
   const emitter: IEmitter = { ctx, out: [], lastMath: 0 };
   emitTree(emitter, root);
-  return emitter.out;
+  return sortedByStart(emitter.out);
 }
 
 function firstStartingAt(tokens: readonly IVisibleToken[], at: number) {

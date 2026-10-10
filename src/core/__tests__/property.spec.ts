@@ -72,6 +72,25 @@ function removeCreated(
   return removed.ok ? removed.source : null;
 }
 
+describe('analysis invariants on generated documents', () => {
+  it('lists visible tokens in ascending order of start', () => {
+    fc.assert(
+      fc.property(markdownDocument, source => {
+        const starts = analyze(source).visible.map(token => token.start);
+        return starts.every((start, i) => i === 0 || starts[i - 1] <= start);
+      }),
+      { numRuns: RUNS }
+    );
+  });
+
+  it('keeps tokens sorted when math follows later tokens', () => {
+    const starts = analyze('[a](u/$)`code` ==hi there== $').visible.map(
+      token => token.start
+    );
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+  });
+});
+
 describe('planner properties on generated documents', () => {
   it('either refuses cleanly or keeps structure, rendering and round trips', () => {
     let applied = 0;

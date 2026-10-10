@@ -3,7 +3,14 @@ import { noteReference } from './syntax';
 const CONTINUATION_INDENT = '    ';
 const DEFINITION_HEAD = /^\[\^[^\]]*\]:[ \t]?/;
 const LINE_BREAK = /\r\n|\r|\n/;
-const DEFINITION_LIKE = /^([ \t>*+-]*)\[(?=\^[^\]\n]*\]:)/gm;
+const CONTAINER_PREFIX = '(?:[ \\t>*+-]|\\d{1,9}[.)])*';
+const DEFINITION_LIKE = new RegExp(
+  `^(${CONTAINER_PREFIX})\\[(?=[^\\]\\n]*\\]:)`
+);
+const FENCE_LINE = new RegExp(`^${CONTAINER_PREFIX}(\`{3,}|~{3,})(.*)$`);
+const PREFIX = new RegExp(`^${CONTAINER_PREFIX}`);
+const INDENT_COLUMNS = 4;
+const MARKER_CHAR = /[^ \t]/;
 const LEADING_INDENT = /^(?: {1,4}|\t)/;
 
 /**
@@ -24,12 +31,60 @@ export function normalizeNote(markdown: string): string {
   return lines.join('\n');
 }
 
+interface IScan {
+  readonly fence: string | null;
+  readonly inContainer: boolean;
+}
+
+function closesFence(line: string, fence: string): boolean {
+  const match = FENCE_LINE.exec(line);
+  const closing = match !== null && match[2].trim() === '';
+  return closing && match[1][0] === fence[0] && match[1].length >= fence.length;
+}
+
+function nextFence(line: string, fence: string | null): string | null {
+  if (fence !== null) {
+    return closesFence(line, fence) ? null : fence;
+  }
+  const open = FENCE_LINE.exec(line);
+  return open && !open[2].includes('`') ? open[1] : null;
+}
+
+function prefixOf(line: string): string {
+  return PREFIX.exec(line)?.[0] ?? '';
+}
+
+function isIndentedCode(prefix: string, scan: IScan): boolean {
+  const columns = prefix.replace(/\t/g, ' '.repeat(INDENT_COLUMNS)).length;
+  const bare = !MARKER_CHAR.test(prefix);
+  return bare && !scan.inContainer && columns >= INDENT_COLUMNS;
+}
+
+function neutralizeLine(line: string, scan: IScan): string {
+  if (scan.fence !== null) {
+    return line;
+  }
+  return isIndentedCode(prefixOf(line), scan)
+    ? line
+    : line.replace(DEFINITION_LIKE, '$1\\[');
+}
+
 /**
- * Escape lines that would parse as a footnote definition, so a note body
- * can never add a definition of its own.
+ * Escape lines that would parse as a footnote or link reference definition,
+ * so a note body can never add a definition of its own. Fenced code and
+ * indented code are left alone, since nothing there is a definition.
  */
 export function neutralizeDefinitions(markdown: string): string {
-  return markdown.replace(DEFINITION_LIKE, '$1\\[');
+  let scan: IScan = { fence: null, inContainer: false };
+  const out: string[] = [];
+  for (const line of markdown.split('\n')) {
+    out.push(neutralizeLine(line, scan));
+    scan = {
+      fence: nextFence(line, scan.fence),
+      inContainer: scan.inContainer || MARKER_CHAR.test(prefixOf(line))
+    };
+  }
+  return out.join('\n');
 }
 
 export function serializeDefinition(label: string, markdown: string): string {

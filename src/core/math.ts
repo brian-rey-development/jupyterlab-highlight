@@ -138,7 +138,6 @@ function step(
   return index;
 }
 
-/** Source ranges that JupyterLab treats as math. */
 export function findMathRanges(text: string): IRange[] {
   const tokens = tokenize(text);
   const state: IState = { start: null, end: null, last: null, braces: 0 };

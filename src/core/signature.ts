@@ -1,6 +1,7 @@
 import type { Nodes, Text } from 'mdast';
 import type { IAnalysis } from './model';
 import { childrenOf, nodeRange } from './tree';
+import { MASK_ON } from './mask';
 
 const IGNORED_KEYS = new Set(['type', 'children', 'position', 'value', 'data']);
 const HIGHLIGHT_ONLY = new Set(['footnoteReference', 'footnoteDefinition']);
@@ -9,7 +10,7 @@ function visibleValue(analysis: IAnalysis, node: Text): string {
   const spans = analysis.spans.get(node) ?? [];
   return spans
     .map((span, index) =>
-      analysis.hidden[span.start] === 1 ? '' : node.value[index]
+      analysis.hidden[span.start] === MASK_ON ? '' : node.value[index]
     )
     .join('');
 }
@@ -26,7 +27,7 @@ function properties(node: Nodes): string {
 function isHiddenSyntax(analysis: IAnalysis, node: Nodes): boolean {
   return (
     HIGHLIGHT_ONLY.has(node.type) &&
-    analysis.hidden[nodeRange(node).start] === 1
+    analysis.hidden[nodeRange(node).start] === MASK_ON
   );
 }
 

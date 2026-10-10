@@ -1,7 +1,9 @@
 import type { Nodes } from 'mdast';
 import type { IAnalysis } from './model';
 import { IRange } from './range';
+import { isLowSurrogate } from './unicode';
 import { childrenOf, isContainer, nodeRange } from './tree';
+import { MASK_ON } from './mask';
 
 const DELIMITERS = new Set(['*', '_', '~']);
 const WHITESPACE = /^\s$/u;
@@ -68,8 +70,7 @@ function resolve(c: CharClass, reading: Reading): Resolved {
 }
 
 function codePointBefore(source: string, offset: number): string | undefined {
-  const low = source.charCodeAt(offset - 1);
-  const isPair = low >= 0xdc00 && low <= 0xdfff && offset >= 2;
+  const isPair = isLowSurrogate(source, offset - 1) && offset >= 2;
   return isPair ? source.slice(offset - 2, offset) : source[offset - 1];
 }
 
@@ -104,7 +105,7 @@ function isRunChar(
   return (
     DELIMITERS.has(source[offset]) &&
     source[offset - 1] !== '\\' &&
-    analysis.hidden[offset] !== 1 &&
+    analysis.hidden[offset] !== MASK_ON &&
     !atoms.some(a => a.start <= offset && offset < a.end)
   );
 }

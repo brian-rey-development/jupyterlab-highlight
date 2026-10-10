@@ -20,7 +20,7 @@ const BLOCKING_TYPES: Record<string, FailureReason> = {
   html: 'in-html'
 };
 
-export interface IPiece {
+interface IPiece {
   readonly container: number;
   readonly range: IRange;
 }
@@ -55,10 +55,7 @@ function selectedContainer(
 }
 
 /** Selection split per block and trimmed to visible, non blank text. */
-export function selectionPieces(
-  analysis: IAnalysis,
-  selection: IRange
-): IPiece[] {
+function selectionPieces(analysis: IAnalysis, selection: IRange): IPiece[] {
   const byContainer = new Map<number, IRange>();
   for (const token of analysis.visible) {
     const container = selectedContainer(analysis, token, selection);
@@ -84,7 +81,7 @@ function onlyBlankText(analysis: IAnalysis, selection: IRange): boolean {
   );
 }
 
-export function emptySelectionReason(
+function emptySelectionReason(
   analysis: IAnalysis,
   selection: IRange
 ): FailureReason {
@@ -198,7 +195,6 @@ function firstPlacement(
   return null;
 }
 
-/** Strip the highlights a piece overlaps so they can merge into it. */
 function withoutMerged(analysis: IAnalysis, merged: readonly IHighlight[]) {
   const removal = removalEdits(merged);
   const touched = new Set(merged.map(h => h.index));

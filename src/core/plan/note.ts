@@ -14,15 +14,35 @@ import {
   noteReference
 } from '../syntax';
 import { planHighlightDetailed } from './highlight';
+import { planRecolor } from './recolor';
 import { definitionRemoval, releasedDefinitions } from './remove';
 import { fail, IChange, IPlanOptions, PlanResult, succeed } from './result';
-import { IExpectedHighlight, mapEnd, mapStart, verifyEdit } from './verify';
+import {
+  IExpectedHighlight,
+  IVerifiedEdit,
+  mapEnd,
+  mapStart,
+  verifyEdit
+} from './verify';
 
-const DEFINITION_SEPARATOR = '\n\n';
-const TRAILING_SPACE = /\s*$/;
+const WHITESPACE = /\s/;
+const HORIZONTAL_SPACE = new Set([' ', '\t']);
 
-function contentEnd(source: string): number {
-  return source.length - (TRAILING_SPACE.exec(source)?.[0].length ?? 0);
+/** End of the last line's text, keeping its trailing spaces before the gap. */
+function insertionPoint(source: string): number {
+  let end = source.length;
+  while (end > 0 && WHITESPACE.test(source[end - 1])) {
+    end -= 1;
+  }
+  while (end < source.length && HORIZONTAL_SPACE.has(source[end])) {
+    end += 1;
+  }
+  return end;
+}
+
+function separatorFor(source: string): string {
+  const eol = source.includes('\r\n') ? '\r\n' : '\n';
+  return eol + eol;
 }
 
 function appendDefinition(
@@ -30,11 +50,11 @@ function appendDefinition(
   label: string,
   markdown: string
 ): IEdit {
-  const at = contentEnd(source);
+  const at = insertionPoint(source);
   return {
     start: at,
     end: at,
-    text: DEFINITION_SEPARATOR + serializeDefinition(label, markdown)
+    text: separatorFor(source) + serializeDefinition(label, markdown)
   };
 }
 
@@ -127,6 +147,18 @@ function expectedNoted(
   };
 }
 
+function onlyAdds(
+  before: IAnalysis,
+  verified: IVerifiedEdit,
+  identifier: string
+): boolean {
+  const expected = new Set([...before.definitions.keys(), identifier]);
+  const actual = verified.analysis.definitions;
+  return (
+    actual.size === expected.size && [...expected].every(id => actual.has(id))
+  );
+}
+
 function verifyNote(
   analysis: IAnalysis,
   h: IHighlight,
@@ -137,12 +169,12 @@ function verifyNote(
   const expected = expectedNoted(h, planned);
   const verified = verifyEdit(analysis, edits, new Set([h.index]), [expected]);
   const stored = verified?.analysis.definitions.get(identifier)?.markdown;
-  if (!verified || stored !== markdown) {
+  const safe = verified && onlyAdds(analysis, verified, identifier);
+  if (!verified || !safe || stored !== markdown) {
     return fail('unsafe-markup');
   }
-  return succeed(analysis.source, verified.source, [
-    noteChange('note-set', h, identifier)
-  ]);
+  const change = noteChange('note-set', h, identifier);
+  return succeed(analysis.source, verified.source, [change]);
 }
 
 function removeNoteEdits(analysis: IAnalysis, note: INoteLink): IEdit[] {
@@ -199,7 +231,6 @@ export function planSetNote(
     : fail('invalid-label');
 }
 
-/** Highlight a fresh selection and attach a note to it in one edit. */
 export function planHighlightWithNote(
   analysis: IAnalysis,
   selection: IRange,
@@ -231,6 +262,9 @@ function chainNote(
   markdown: string,
   options: IPlanOptions
 ): PlanResult {
+  if (normalizeNote(markdown) === '') {
+    return succeed(original, step.highlighted, step.changes);
+  }
   const next = analyze(step.highlighted);
   const index = next.highlights.findIndex(h => h.open.start === step.start);
   const noted = planSetNote(next, index, markdown, options);
@@ -238,4 +272,24 @@ function chainNote(
     return noted;
   }
   return succeed(original, noted.source, [...step.changes, ...noted.changes]);
+}
+
+export function planRecolorWithNote(
+  analysis: IAnalysis,
+  index: number,
+  color: string,
+  note: string,
+  options: IPlanOptions
+): PlanResult {
+  const recolored = planRecolor(analysis, index, color, options);
+  if (!recolored.ok) {
+    const onlyNote = recolored.reason === 'unchanged';
+    return onlyNote ? planSetNote(analysis, index, note, options) : recolored;
+  }
+  const noted = planSetNote(analyze(recolored.source), index, note, options);
+  if (!noted.ok) {
+    return noted.reason === 'unchanged' ? recolored : noted;
+  }
+  const changes = [...recolored.changes, ...noted.changes];
+  return succeed(analysis.source, noted.source, changes);
 }

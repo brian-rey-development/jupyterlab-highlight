@@ -6,6 +6,7 @@ import type {
   Text
 } from 'mdast';
 import { ICharSpan, mapValue } from './charmap';
+import { MASK_OFF, MASK_ON } from './mask';
 import { findMathRanges } from './math';
 import type {
   IAnalysis,
@@ -104,9 +105,11 @@ function literalMask(
 ): Uint8Array {
   const mask = new Uint8Array(source.length);
   spans.forEach(list => {
-    list.filter(span => span.literal).forEach(span => fillRange(mask, span, 1));
+    list
+      .filter(span => span.literal)
+      .forEach(span => fillRange(mask, span, MASK_ON));
   });
-  math.forEach(span => fillRange(mask, span, 0));
+  math.forEach(span => fillRange(mask, span, MASK_OFF));
   return mask;
 }
 
@@ -151,11 +154,11 @@ function hiddenMask(
   drafts.forEach(draft => {
     [draft.open, draft.close, draft.note?.ref]
       .filter((span): span is IRange => span !== undefined)
-      .forEach(span => fillRange(mask, span, 1));
+      .forEach(span => fillRange(mask, span, MASK_ON));
   });
   definitions
     .filter(def => attached.has(def.identifier))
-    .forEach(def => fillRange(mask, nodeRange(def), 1));
+    .forEach(def => fillRange(mask, nodeRange(def), MASK_ON));
   return mask;
 }
 
@@ -186,9 +189,11 @@ function countReferences(
   const bump = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
   refs.forEach(ref => bump(ref.identifier));
   const nodeStarts = new Set(refs.map(ref => nodeRange(ref).start));
-  drafts
-    .filter(d => d.note && !nodeStarts.has(d.note.ref.start))
-    .forEach(d => bump(d.note?.identifier ?? ''));
+  for (const { note } of drafts) {
+    if (note && !nodeStarts.has(note.ref.start)) {
+      bump(note.identifier);
+    }
+  }
   return counts;
 }
 

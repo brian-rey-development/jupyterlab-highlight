@@ -1,6 +1,7 @@
 import type { FootnoteReference, Nodes, Text } from 'mdast';
 import type { ICharSpan } from './charmap';
 import type { INoteLink } from './model';
+import { appendAll } from './list';
 import { IRange } from './range';
 import {
   colorPrefixAt,
@@ -10,6 +11,7 @@ import {
   normalizeLabel
 } from './syntax';
 import { childrenOf, isPhrasingParent } from './tree';
+import { MASK_ON } from './mask';
 
 const LOOKAHEAD = 80;
 const WHITESPACE = /\s/;
@@ -43,7 +45,7 @@ function isLiteralRange(
   end: number
 ): boolean {
   for (let at = start; at < end; at += 1) {
-    if (ctx.literal[at] !== 1) {
+    if (ctx.literal[at] !== MASK_ON) {
       return false;
     }
   }
@@ -77,7 +79,7 @@ function runsInText(ctx: IScanContext, node: Text): IRun[] {
   const runs: IRun[] = [];
   for (const { start } of ctx.spans.get(node) ?? []) {
     const startsRun =
-      ctx.literal[start] === 1 &&
+      ctx.literal[start] === MASK_ON &&
       ctx.source[start] === MARKER_CHAR &&
       ctx.source[start - 1] !== MARKER_CHAR;
     const end = startsRun ? runEnd(ctx.source, start) : start;
@@ -154,9 +156,9 @@ export function scanPhrasing(
   const nested: IHighlightDraft[] = [];
   for (const child of childrenOf(parent)) {
     if (child.type === 'text') {
-      runs.push(...runsInText(ctx, child));
+      appendAll(runs, runsInText(ctx, child));
     } else if (isPhrasingParent(child)) {
-      nested.push(...scanPhrasing(ctx, child));
+      appendAll(nested, scanPhrasing(ctx, child));
     }
   }
   return [...pairRuns(ctx, runs), ...nested];

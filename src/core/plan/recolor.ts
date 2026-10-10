@@ -29,7 +29,6 @@ function recolorChange(
   return { kind: 'recolored', text: h.text, color, note };
 }
 
-/** Change the color of one highlight, leaving its content untouched. */
 export function planRecolor(
   analysis: IAnalysis,
   index: number,

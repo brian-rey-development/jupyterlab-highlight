@@ -1,6 +1,7 @@
 import type { Nodes } from 'mdast';
 import type { IAnalysis, IContainer } from '../model';
 import { IRange } from '../range';
+import { isLowSurrogate } from '../unicode';
 import { childrenOf, isPhrasingParent, nodeRange } from '../tree';
 
 const WHITESPACE = /\s/;
@@ -11,7 +12,7 @@ interface INormalized {
   readonly path: readonly Nodes[];
 }
 
-export function contentRange(node: Nodes): IRange {
+function contentRange(node: Nodes): IRange {
   const children = childrenOf(node);
   if (children.length === 0) {
     return nodeRange(node);
@@ -24,11 +25,6 @@ export function contentRange(node: Nodes): IRange {
 
 function strictlyInside(outer: IRange, offset: number): boolean {
   return outer.start < offset && offset < outer.end;
-}
-
-function isLowSurrogate(source: string, offset: number): boolean {
-  const code = source.charCodeAt(offset);
-  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 /** Never put a boundary between the two halves of a surrogate pair. */
@@ -83,8 +79,7 @@ export function normalize(
   return normalizeIn(container.node, expanded, [container.node]);
 }
 
-/** The same range lifted out of every inline parent it fills completely. */
-export function outerVariants(normalized: INormalized): IRange[] {
+function outerVariants(normalized: INormalized): IRange[] {
   const variants: IRange[] = [];
   let current = normalized.range;
   for (let depth = normalized.path.length - 1; depth > 0; depth -= 1) {
@@ -99,12 +94,7 @@ export function outerVariants(normalized: INormalized): IRange[] {
   return variants;
 }
 
-/** Grow `target` to whitespace boundaries inside the container. */
-export function expandToWords(
-  source: string,
-  bounds: IRange,
-  target: IRange
-): IRange {
+function expandToWords(source: string, bounds: IRange, target: IRange): IRange {
   let { start, end } = target;
   while (start > bounds.start && !WHITESPACE.test(source[start - 1])) {
     start -= 1;

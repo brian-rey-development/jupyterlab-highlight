@@ -7,16 +7,33 @@ import { verifyEdit } from './verify';
 
 const WHITESPACE = /\s/;
 
-/**
- * Edit deleting a definition together with the blank lines that separate
- * it from the previous block, which is exactly what adding a note inserts.
- */
-export function definitionRemoval(source: string, def: INoteDefinition): IEdit {
-  let start = def.range.start;
+const HORIZONTAL_SPACE = new Set([' ', '\t']);
+
+function precedingGap(source: string, defStart: number): number {
+  let start = defStart;
   while (start > 0 && WHITESPACE.test(source[start - 1])) {
     start -= 1;
   }
-  if (start > 0) {
+  return start;
+}
+
+function afterLineSpaces(source: string, from: number, limit: number): number {
+  let start = from;
+  while (start < limit && HORIZONTAL_SPACE.has(source[start])) {
+    start += 1;
+  }
+  return start;
+}
+
+/**
+ * Edit deleting a definition together with the blank lines that separate
+ * it from the previous block, which is exactly what adding a note inserts.
+ * Trailing spaces of the previous line belong to the author and stay.
+ */
+export function definitionRemoval(source: string, def: INoteDefinition): IEdit {
+  const gap = precedingGap(source, def.range.start);
+  if (gap > 0) {
+    const start = afterLineSpaces(source, gap, def.range.start);
     return { start, end: def.range.end, text: '' };
   }
   let end = def.range.end;
@@ -99,7 +116,6 @@ export function planRemoveAt(analysis: IAnalysis, index: number): PlanResult {
     : fail('unknown-highlight');
 }
 
-/** Delete a definition nothing references any more. */
 export function planDeleteDefinition(
   analysis: IAnalysis,
   identifier: string

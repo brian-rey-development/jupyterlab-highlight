@@ -84,7 +84,6 @@ function str(record: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** Validate one raw palette entry, or null when it is unusable. */
 export function toPaletteEntry(raw: unknown): IPaletteEntry | null {
   if (!isRecord(raw)) {
     return null;
@@ -126,6 +125,13 @@ export function resolveDefaultColor(
   return (match ?? palette[0]).name;
 }
 
+export function labelOf(
+  palette: readonly IPaletteEntry[],
+  name: string
+): string {
+  return palette.find(e => e.name === name)?.label ?? name;
+}
+
 function rule(selector: string, background: string, pattern: Pattern): string {
   const line = pattern === 'none' ? 'none' : 'underline';
   const style = pattern === 'none' ? 'solid' : pattern;
@@ -146,7 +152,6 @@ function entryRules(
   ];
 }
 
-/** CSS custom properties for every palette entry and the default color. */
 export function paletteStylesheet(
   palette: readonly IPaletteEntry[],
   defaultColor: string

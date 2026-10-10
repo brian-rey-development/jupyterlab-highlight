@@ -23,7 +23,7 @@ export function mayContainSyntax(source: string): boolean {
   return source.includes(MARKER) || source.includes('[^');
 }
 
-export function colorClass(color: string | null): string {
+function colorClass(color: string | null): string {
   return color === null ? DEFAULT_COLOR_CLASS : `${COLOR_CLASS_PREFIX}${color}`;
 }
 
@@ -40,12 +40,11 @@ function noteClass(analysis: IAnalysis, h: IHighlight): string[] {
  * allows `mark` and `class`) and keeps markdown inside it parsed. Color
  * names are restricted to `[a-z0-9-]`, so no attribute escaping is needed.
  */
-export function openTag(analysis: IAnalysis, h: IHighlight): string {
+function openTag(analysis: IAnalysis, h: IHighlight): string {
   const classes = [MARK_CLASS, colorClass(h.color), ...noteClass(analysis, h)];
   return `${OPEN_TAG_HEAD}${classes.join(' ')}${OPEN_TAG_TAIL}`;
 }
 
-/** Remove the `<mark>` tags that `renderSource` emits, leaving the text. */
 export function stripHighlightTags(html: string): string {
   return html.replace(HIGHLIGHT_TAGS, '');
 }

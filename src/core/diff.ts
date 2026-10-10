@@ -1,3 +1,5 @@
+import { isLowSurrogate } from './unicode';
+
 export interface IEdit {
   readonly start: number;
   readonly end: number;
@@ -5,9 +7,9 @@ export interface IEdit {
 }
 
 /** Index pairs (a, b) of elements matched by a shortest edit script. */
-export type Matches = ReadonlyArray<readonly [number, number]>;
+type Matches = ReadonlyArray<readonly [number, number]>;
 
-export const DEFAULT_MAX_EDIT_DISTANCE = 4000;
+const DEFAULT_MAX_EDIT_DISTANCE = 4000;
 
 function commonPrefix<T>(a: readonly T[], b: readonly T[]): number {
   let length = 0;
@@ -161,11 +163,6 @@ export function matchSequences<T>(
   return [...head, ...middle, ...tail];
 }
 
-function isLowSurrogate(text: string, at: number): boolean {
-  const code = text.charCodeAt(at);
-  return code >= 0xdc00 && code <= 0xdfff;
-}
-
 /* Edits are applied to collaborative text one by one, so their bounds must
    never split a surrogate pair or an intermediate state would hold a lone
    surrogate that cannot be encoded. */
@@ -187,7 +184,6 @@ function widen(
   };
 }
 
-/** Minimal edits that turn `before` into `after`, in ascending order. */
 export function diffText(before: string, after: string): IEdit[] {
   const raw = rawDiff(before, after);
   let shift = 0;

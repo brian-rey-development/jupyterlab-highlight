@@ -1,4 +1,5 @@
 import { decodeNamedCharacterReference } from 'decode-named-character-reference';
+import { appendAll } from './list';
 import { IRange } from './range';
 
 /**
@@ -17,6 +18,7 @@ const CHARACTER_REFERENCE =
   /^&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z][A-Za-z0-9]{0,31}));/;
 const REPLACEMENT_CHARACTER = '�';
 const MAX_CODE_POINT = 0x10ffff;
+const MAX_REFERENCE_LENGTH = 48;
 const DECIMAL = 10;
 const HEXADECIMAL = 16;
 
@@ -48,18 +50,19 @@ function referenceStep(
   value: string,
   index: number
 ): IStep | null {
-  const match = CHARACTER_REFERENCE.exec(source.slice(at, at + 48));
+  const match = CHARACTER_REFERENCE.exec(
+    source.slice(at, at + MAX_REFERENCE_LENGTH)
+  );
   const decoded = match ? decodeReference(match) : null;
   if (!match || !decoded || !value.startsWith(decoded, index)) {
     return null;
   }
   const end = at + match[0].length;
-  const spans = Array.from({ length: decoded.length }, () => ({
-    start: at,
-    end,
-    literal: false
-  }));
-  return { spans, next: end };
+  const span = { start: at, end, literal: false };
+  return {
+    spans: Array.from({ length: decoded.length }, () => span),
+    next: end
+  };
 }
 
 function escapeStep(source: string, at: number, char: string): IStep | null {
@@ -114,7 +117,7 @@ export function mapValue(
       return null;
     }
     const step = stepAt(source, at, value, spans.length);
-    spans.push(...(step?.spans ?? []));
+    appendAll(spans, step?.spans ?? []);
     at = step ? step.next : at + 1;
   }
   return spans;

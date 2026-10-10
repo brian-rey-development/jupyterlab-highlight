@@ -2,10 +2,8 @@ import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 
 export const MARKER = '==';
 export const MARKER_CHAR = '=';
-export const COLOR_SEPARATOR = ':';
-export const MAX_COLOR_NAME_LENGTH = 32;
+const COLOR_SEPARATOR = ':';
 export const DEFAULT_NOTE_LABEL_PREFIX = 'hl-';
-export const SYNTAX_VERSION = 1;
 
 const COLOR_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const COLOR_PREFIX = /^([a-z][a-z0-9-]{0,31}):(?=\S)/;
@@ -20,9 +18,6 @@ export function isNoteLabel(value: unknown): value is string {
   return typeof value === 'string' && NOTE_LABEL.test(value);
 }
 
-/**
- * Length of the `name:` color prefix at the start of `text`, or 0.
- */
 export function colorPrefixAt(text: string): { name: string; length: number } {
   const match = COLOR_PREFIX.exec(text);
   return match
