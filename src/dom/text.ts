@@ -1,4 +1,5 @@
 import type { RenderedChar } from '../core/align';
+import { appendAll } from '../core/list';
 
 /** Rendered as something other than text, so treated as one opaque unit. */
 const OPAQUE_SELECTOR = [
@@ -28,13 +29,10 @@ export interface IRenderedToken {
 }
 
 function elementPoints(
+  parent: Node,
   element: Element
 ): Pick<IRenderedToken, 'start' | 'end'> {
-  const parent = element.parentNode ?? element;
-  const index =
-    parent === element
-      ? 0
-      : Array.prototype.indexOf.call(parent.childNodes, element);
+  const index = Array.prototype.indexOf.call(parent.childNodes, element);
   return {
     start: { node: parent, offset: index },
     end: { node: parent, offset: index + 1 }
@@ -57,9 +55,9 @@ function isElement(node: Node): node is Element {
   return node.nodeType === Node.ELEMENT_NODE;
 }
 
-function collect(node: Node, out: IRenderedToken[]): void {
+function collect(node: Node, parent: Node, out: IRenderedToken[]): void {
   if (isText(node)) {
-    out.push(...textTokens(node));
+    appendAll(out, textTokens(node));
     return;
   }
   if (!isElement(node)) {
@@ -69,10 +67,10 @@ function collect(node: Node, out: IRenderedToken[]): void {
     return;
   }
   if (node.matches(OPAQUE_SELECTOR)) {
-    out.push({ char: null, ...elementPoints(node) });
+    out.push({ char: null, ...elementPoints(parent, node) });
     return;
   }
-  node.childNodes.forEach(child => collect(child, out));
+  node.childNodes.forEach(child => collect(child, node, out));
 }
 
 /**
@@ -82,7 +80,7 @@ function collect(node: Node, out: IRenderedToken[]): void {
  */
 export function renderedTokens(host: Element): IRenderedToken[] {
   const out: IRenderedToken[] = [];
-  host.childNodes.forEach(child => collect(child, out));
+  host.childNodes.forEach(child => collect(child, host, out));
   return out;
 }
 
