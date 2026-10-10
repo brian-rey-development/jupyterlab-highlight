@@ -9,22 +9,42 @@
     {
       "command": "jupyterlab-highlight:highlight",
       "keys": ["Alt H"],
-      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+      "selector": ".jp-MarkdownViewer"
+    },
+    {
+      "command": "jupyterlab-highlight:highlight",
+      "keys": ["Alt H"],
+      "selector": ".jp-Notebook.jp-mod-commandMode"
     },
     {
       "command": "jupyterlab-highlight:add-note",
       "keys": ["Alt N"],
-      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+      "selector": ".jp-MarkdownViewer"
+    },
+    {
+      "command": "jupyterlab-highlight:add-note",
+      "keys": ["Alt N"],
+      "selector": ".jp-Notebook.jp-mod-commandMode"
     },
     {
       "command": "jupyterlab-highlight:remove",
       "keys": ["Alt Shift H"],
-      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+      "selector": ".jp-MarkdownViewer"
+    },
+    {
+      "command": "jupyterlab-highlight:remove",
+      "keys": ["Alt Shift H"],
+      "selector": ".jp-Notebook.jp-mod-commandMode"
     },
     {
       "command": "jupyterlab-highlight:toggle-panel",
       "keys": ["Alt Shift N"],
-      "selector": ".jp-MarkdownViewer, .jp-Notebook.jp-mod-commandMode"
+      "selector": ".jp-MarkdownViewer"
+    },
+    {
+      "command": "jupyterlab-highlight:toggle-panel",
+      "keys": ["Alt Shift N"],
+      "selector": ".jp-Notebook.jp-mod-commandMode"
     }
   ],
   "type": "object",

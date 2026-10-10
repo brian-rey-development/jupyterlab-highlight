@@ -11,6 +11,7 @@ interface IEntry {
 /** Adapters of the markdown documents and notebooks the extension serves. */
 export class TrackedDocuments implements IDisposable {
   private readonly _entries = new Map<Widget, IEntry>();
+  private readonly _added = new Signal<this, IDocumentAdapter>(this);
   private readonly _removed = new Signal<this, IDocumentAdapter>(this);
   private _recent: IDocumentAdapter | null = null;
   private _disposed = false;
@@ -19,6 +20,10 @@ export class TrackedDocuments implements IDisposable {
 
   get isDisposed(): boolean {
     return this._disposed;
+  }
+
+  get added(): ISignal<this, IDocumentAdapter> {
+    return this._added;
   }
 
   get removed(): ISignal<this, IDocumentAdapter> {
@@ -34,6 +39,7 @@ export class TrackedDocuments implements IDisposable {
     }
     this._entries.set(widget, { adapter, owned });
     widget.disposed.connect(this._onDisposed, this);
+    this._added.emit(adapter);
   }
 
   adapterOf(widget: Widget): IDocumentAdapter | null {

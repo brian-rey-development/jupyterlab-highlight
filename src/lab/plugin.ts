@@ -15,9 +15,11 @@ import { DisposableDelegate, IDisposable } from '@lumino/disposable';
 import type { Widget } from '@lumino/widgets';
 import { registerPanelCommand } from './commands';
 import { PANEL_ID, PANEL_PLUGIN_ID, PLUGIN_ID } from './constants';
+import type { TrackedDocuments } from './documents';
 import { HighlightExtension, IExtensionDeps } from './extension';
 import { highlightIcon } from './icons';
 import { HighlightPanel } from './panel';
+import type { IDocumentAdapter } from './sources';
 import { IHighlightRegistry } from '../tokens';
 
 const PANEL_RANK = 650;
@@ -42,26 +44,37 @@ function extensionOf(
   return extension;
 }
 
+function showWidget(
+  documents: TrackedDocuments,
+  panel: HighlightPanel,
+  widget: Widget | null
+): void {
+  const adapter = widget ? documents.adapterOf(widget) : null;
+  if (adapter) {
+    panel.setAdapter(adapter);
+  }
+}
+
 function followActiveDocument(
   app: JupyterFrontEnd,
   extension: HighlightExtension,
   panel: HighlightPanel
 ): IDisposable {
   const { documents } = extension;
-  const show = (widget: Widget | null): void => {
-    const adapter = widget ? documents.adapterOf(widget) : null;
-    if (adapter) {
-      panel.setAdapter(adapter);
-    }
-  };
+  const show = (widget: Widget | null): void =>
+    showWidget(documents, panel, widget);
   const onCurrent = (_: unknown, args: { newValue: Widget | null }): void =>
     show(args.newValue);
+  const onAdded = (_: unknown, { widget }: IDocumentAdapter): void =>
+    show(widget === app.shell.currentWidget ? widget : null);
   const onRemoved = (): void => panel.setAdapter(documents.current());
   show(app.shell.currentWidget);
   app.shell.currentChanged?.connect(onCurrent);
+  documents.added.connect(onAdded);
   documents.removed.connect(onRemoved);
   return new DisposableDelegate(() => {
     app.shell.currentChanged?.disconnect(onCurrent);
+    documents.added.disconnect(onAdded);
     documents.removed.disconnect(onRemoved);
   });
 }

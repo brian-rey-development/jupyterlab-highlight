@@ -104,7 +104,7 @@ async function jumpTo(
     return;
   }
   mark.scrollIntoView({ block: 'center' });
-  mark.focus();
+  window.requestAnimationFrame(() => mark.focus({ preventScroll: true }));
   mark.classList.add(Classes.flash);
   window.setTimeout(
     () => mark.classList.remove(Classes.flash),

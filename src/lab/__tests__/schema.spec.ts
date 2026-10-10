@@ -62,8 +62,13 @@ describe('settings schema', () => {
     const commands = new Set<string>(Object.values(CommandIds));
     const shortcuts = schema['jupyter.lab.shortcuts'];
     expect(shortcuts.every(s => commands.has(s.command))).toBe(true);
-    const keys = shortcuts.flatMap(s => s.keys);
-    expect(new Set(keys).size).toBe(keys.length);
+    const bindings = shortcuts.map(s => `${s.selector} ${s.keys.join()}`);
+    expect(new Set(bindings).size).toBe(bindings.length);
+  });
+
+  it('uses one selector per shortcut because Lumino rejects commas', () => {
+    const shortcuts = schema['jupyter.lab.shortcuts'];
+    expect(shortcuts.some(s => s.selector.includes(','))).toBe(false);
   });
 
   it('uses the translation domain of the extension', () => {

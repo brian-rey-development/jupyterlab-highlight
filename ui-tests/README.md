@@ -27,9 +27,9 @@ Failing tests leave a video and a trace in `ui-tests/test-results`, and the HTML
 
 `pnpm exec playwright test --debug` opens the Playwright inspector. To record a new test, start the server with `pnpm start` in one terminal and run `pnpm exec playwright codegen localhost:8888` in another.
 
-## Update snapshots and screenshots
+## Regenerate the README screenshots
 
-Visual snapshots are stored next to the specs. Regenerate them with `pnpm test:update`, and review the diff before committing because rendering differs slightly between operating systems.
+The three images under `docs/screenshots` are produced by `tests/screenshots.spec.ts`, which is skipped in normal runs. After building and installing the extension as above, run `pnpm screenshots` from `ui-tests` and review the images before committing them, because fonts and rendering differ slightly between operating systems.
 
 ## Test against another JupyterLab
 
