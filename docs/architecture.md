@@ -73,6 +73,19 @@ Edits are computed as a character diff between the old and new source, so a
 highlight is two insertions, not a rewrite of the paragraph. That keeps changes
 small and plays well with real time collaboration.
 
+### Analysis limit
+
+`tryAnalyze` in `src/core/safe.ts` returns null for sources longer than
+`MAX_ANALYZE_LENGTH`, which is 50,000 characters, for paragraphs with more
+than 5,000 delimiters, and for input that overflows the stack. micromark
+resolves emphasis, links and footnotes in superlinear time, and a hostile
+source such as `*a** ` repeated costs about 3 s at 50,000 characters and 13 s
+at 100,000, which is why the cap sits where the measured worst case stays
+under a second while real notes stay far below it. A source that cannot be
+analysed is not highlighted at all, it is rendered as stock markdown, and
+the panel and the study sheet report it so that a missing highlight is never
+silent.
+
 ### Rendering
 
 `renderSource(analysis)` turns markers into `<mark>` tags for JupyterLab's
@@ -82,31 +95,87 @@ so the proofs above carry over to the rendered output.
 
 ## The lab layer
 
-| Module                     | Role                                                                                                                                   |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `renderer.ts`              | `RenderedMarkdown` subclass and factory swap, links `<mark>` elements to highlights, accessibility attributes                          |
-| `sources.ts`               | Adapters for a markdown file (viewer) and notebook markdown cells, each exposing the current source and a transactional `apply(edits)` |
-| `selection.ts`             | Captures the DOM selection on right click or shortcut and maps it through the core, per rendered host                                  |
-| `actions.ts`               | Runs a plan against a source, refusing when the document changed since it was rendered, then re-renders immediately                    |
-| `commands.ts`, `menu.ts`   | Command ids, palette entries, context submenu, keyboard shortcuts                                                                      |
-| `popover.ts`, `tooltip.ts` | Note editor and hover tooltip, notes rendered through the sanitizing markdown renderer                                                 |
-| `panel.tsx`                | Sidebar listing highlights of the active document                                                                                      |
-| `registry.ts`              | Implementation of the public `IHighlightRegistry` token                                                                                |
-| `styles.ts`                | One `<style>` element generated from the palette setting                                                                               |
+The files of `src/lab` are grouped by area. The names below are the real
+modules, and a module only depends on areas listed before it.
+
+| Area                | Modules                                                                                                                                                                                                                 | Role                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wiring              | `plugin.ts`, `extension.ts`, `commands.ts`, `menu.ts`, `settings.ts`, `styles.ts`, `registry.ts`, `api.ts`, `constants.ts`, `icons.ts`, `messages.ts`, `signals.ts`                                                     | Plugin activation, command ids and labels, the context submenu, settings, the generated palette stylesheet, the public `IHighlightRegistry` and notices |
+| Document model      | `sources.ts`, `adapter-base.ts`, `file-adapter.ts`, `notebook-adapter.ts`, `text-source.ts`, `documents.ts`                                                                                                             | One `IDocumentAdapter` per open document, exposing `IMarkdownSource` objects with `text()`, `isEditable()` and a transactional `apply(edits)`           |
+| Rendering           | `renderer.ts`, `hosts.ts`, `decorator.ts`, `render-guard.ts`, `analysis.ts`                                                                                                                                             | Renderer factory swap, per host render state, `<mark>` decoration, the parser comparison and a bounded analysis cache                                   |
+| Selection / capture | `selection.ts`, `captures.ts`, `marks.ts`, `mark-refocus.ts`, `interactions.ts`, `widget-interactions.ts`                                                                                                               | Maps the DOM selection to source ranges, holds the capture a menu was opened for, finds marks and restores focus after a re-render                      |
+| Editing             | `actions.ts`, `steps.ts`, `confirm.ts`                                                                                                                                                                                  | Turns a capture into steps, plans and verifies them, applies them atomically per document and asks the confirmations                                    |
+| Editing UI          | `popover.ts`, `popover-session.ts`, `popover-view.ts`, `popover-swatches.ts`, `popover-flow.ts`, `popover-outside.ts`, `tooltip.ts`, `floating.ts`, `floating-layer.ts`, `geometry.ts`, `keys.ts`, `ui*.ts`, `timer.ts` | Note popover with its session, swatches and discard flow, hover tooltip, placement helpers and small DOM utilities                                      |
+| Panel               | `panel.tsx`, `panel-view.tsx`, `panel-rows.tsx`, `panel-controls.tsx`, `panel-data.ts`, `panel-deps.ts`, `panel-navigation.ts`, `panel-operations.ts`, `listing.ts`, `export.ts`                                        | Sidebar list, inline editor, row identity, jump and orphan deletion, and the study sheet export                                                         |
+
+The core owns the markdown decisions, `src/dom` maps rendered text, and
+only the lab layer imports JupyterLab.
+
+### Two adapter paths
+
+A markdown file open in the viewer and a notebook are different widgets with
+different models, so each has its own adapter behind one interface.
+`MarkdownFileAdapter` wraps a `MarkdownDocument` and exposes a single source
+whose host is the viewer's renderer node. `NotebookAdapter` wraps a
+`NotebookPanel` and exposes one source per markdown cell, with the host being
+the rendered output of that cell. Both build their sources through
+`textSource`, which talks to the Yjs backed shared model through three
+methods only (`getSource`, `updateSource`, `transact`), and both report
+changes through the same `changed` signal. `isEditable()` is false for a
+cell whose metadata says `editable: false` or that is read only, and an
+adapter reports `readOnly` for a read only document, so the editing layer can
+refuse with a precise message instead of failing halfway. Everything above
+the adapters is written against `IDocumentAdapter` and never checks which
+kind of document it has, except to word messages such as cell numbers.
+
+### Snapshots and the stale guard
+
+A selection capture, a popover and a panel row all carry the source text
+they were created from, which is the snapshot. Editing code never re-plans
+against whatever the document says now. The popover and the inline editor of
+the panel plan their edits on the snapshot they were opened on, and
+`HighlightActions` applies the result only when the live text of the source
+still equals it. Runs are queued per document, so two quick commands such
+as a double `Alt H` are processed one after the other, and the second one is
+planned on the text the first produced or, if it was captured earlier,
+refused as stale. A multi cell action plans every step first and applies all
+of them or none, in one transaction. A stale refusal tells the user to
+select again and leaves the document alone.
 
 ### Safety nets in the lab layer
 
 - Before applying a plan the touched blocks are rendered with JupyterLab's
   actual `IMarkdownParser`, with and without the change, and compared with
-  marks stripped. marked deviates from CommonMark in a few corner cases, so
-  this check makes the guarantee hold for the parser the user really has.
-- The source captured with the selection must still match the document when
-  the command runs, otherwise the action is refused.
-- Edits go through `sharedModel.updateSource` inside one transaction, so
-  they reach the undo history and jupyter-collaboration as a single change.
-  The Yjs undo manager merges changes made within a 500 ms capture window,
-  so an undo can also revert an edit made just before or after the
+  marks stripped (`render-guard.ts`). marked deviates from CommonMark in a
+  few corner cases, so this check makes the guarantee hold for the parser
+  the user really has.
+- The snapshot of the selection must still match the document when the
+  command runs, otherwise the action is refused as stale.
+- Locked cells, read only documents and sources over the analysis cap are
+  refused or skipped before any plan is made.
+- A rendered host is interactive only when its marks are exactly the ones
+  the analysis produced, because shared content can carry forged
+  `<mark class="jp-hl">` elements.
+- Edits go through the shared model inside one transaction, so they reach
+  the undo history and jupyter-collaboration as a single change. The Yjs
+  undo manager of JupyterLab merges changes made within its default capture
+  timeout of 500 ms, an external fact of Yjs that this extension neither sets
+  nor reads, so an undo can also revert an edit made just before or after the
   highlight, and an edit made after a longer pause is undone on its own.
+  Color and note chosen in the popover are applied together, so they are
+  never split across two undo steps.
+
+### Export
+
+`export.ts` builds the study sheet with `studySheet` from the core and
+writes it through the contents manager. The first line of a saved sheet is a
+marker comment (`sheetMarker`) containing the percent encoded document name, which does not depend on the
+interface language and identifies a sheet as belonging to that document.
+Before writing, the target is looked up. A 404 means absent, any other error
+is reported and stops the save, an existing file always asks for
+confirmation with Cancel as the default button, and an existing file that
+lacks this document's marker diverts the sheet to `<stem>-<ext>-highlights.md`.
+A busy flag keeps a double click from opening two dialogs.
 
 ## Lifecycle
 

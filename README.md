@@ -10,9 +10,11 @@ Highlight text in color and attach notes to it, directly in rendered markdown fi
 
 ## What it does
 
-Select text in a rendered markdown preview or in a rendered notebook markdown cell, then pick a color from the context menu or press a shortcut. The extension finds the matching place in the markdown source, wraps it in `==` markers and re-renders. Selections that cross bold, italics, inline code, links, list items, headings, blockquotes or table cells are handled, and every edit is verified before it is applied. If the markers could change how the surrounding markdown is read, the action is refused with a message and the document stays untouched. Applying a highlight and then removing it returns the original text byte for byte. For a markdown file the extension saves after each change unless `saveAfterEdit` is turned off, while a notebook is only modified in memory and stays unsaved until you save it yourself.
+Select text in a rendered markdown preview or in a rendered notebook markdown cell, then pick a color from the context menu or press a shortcut. The extension finds the matching place in the markdown source, wraps it in `==` markers and re-renders. Selections that cross bold, italics, inline code, links, list items, headings, blockquotes or table cells are handled, and every edit is verified before it is applied. If the markers could change how the surrounding markdown is read, the action is refused with a message and the document stays untouched. Applying a highlight and then removing it returns the original text byte for byte, even when lines end in trailing spaces. When a selection spans several notebook cells, cells that cannot change or need no change are skipped and the rest are edited, and the action is refused with a precise message when nothing can be applied. For a markdown file the extension saves after each change unless `saveAfterEdit` is turned off, while a notebook is only modified in memory and stays unsaved until you save it yourself.
 
 A highlight can carry a note, written in markdown, which appears as a tooltip on hover or focus and can be edited in a small popover. A side panel lists every highlight of the active document, lets you filter by color, jump to a highlight, edit its note, and export all of it as a study sheet.
+
+Three kinds of source are never edited. A notebook cell whose metadata says `editable: false`, which is how nbgrader marks locked cells, refuses every action with a message, a document opened read only refuses too, and a source longer than about 50,000 characters is shown as stock markdown without highlights, because analysing very large sources would stall the page. The panel lists such sources with a warning, so a missing highlight is never silent.
 
 The palette is configurable, and each palette entry can carry an underline pattern next to its color. Four of the five default colors use one (solid, dashed, wavy and dotted), while the default yellow, labeled Key idea, has the pattern `none` and is told apart by color and by its label in the menu, the tooltip and the panel. Give every entry a distinct pattern in the `palette` setting when color vision matters for your readers.
 
@@ -30,13 +32,13 @@ The model is ==stateless==[^hl-1] by design.
 
 `==text==` uses the default color. `==name:text==` uses the palette color called `name`, where the name is lowercase, may contain digits and hyphens, and is followed directly by the text. A highlight can contain inline formatting such as `==a **bold** word==`, but it never starts inside a formatting span and ends outside it, which keeps the markdown well formed.
 
-A note is a standard markdown footnote. The reference follows the closing marker, and the definition sits at the end of the file or of the notebook cell. Because it is plain footnote syntax, GitHub and most other viewers already show the note as a numbered footnote, and the document stays readable without this extension. A definition whose highlight was deleted by hand is kept visible and listed in the panel as an orphan so that no note is lost silently. The reasoning behind this format is recorded in [ADR 0001](docs/adr/0001-note-storage.md).
+A note is a standard markdown footnote. The reference follows the closing marker, and the definition sits at the end of the file or of the notebook cell. Because it is plain footnote syntax, GitHub and most other viewers already show the note as a numbered footnote, and the document stays readable without this extension. A note can never add footnote definitions of its own, so text in a note that looks like `[^x]: ...`, including an ordered list prefix, is neutralised when the note is written. A definition whose highlight was deleted by hand is kept visible and listed in the panel as an orphan so that no note is lost silently. The reasoning behind this format is recorded in [ADR 0001](docs/adr/0001-note-storage.md).
 
 ## Using it
 
 ### Context menu
 
-Right click a selection in a rendered markdown file or markdown cell and open the Highlight submenu to choose a color, add a note or remove the highlight. Remove only appears when the selection touches a highlight, and removing a highlight that has a note asks for confirmation unless that is turned off in the settings. The submenu can be hidden with the `contextMenu` setting, in which case the commands stay available from the command palette and the shortcuts.
+Right click a selection in a rendered markdown file or markdown cell and open the Highlight submenu to choose a color, add a note or remove the highlight. Remove only appears when the selection touches a highlight, and removing a highlight that has a note asks for confirmation unless that is turned off in the settings. Every destructive dialog, which means removing a highlight with a note, deleting a note and replacing a study sheet, has Cancel as its default button, so pressing Enter never destroys anything. The submenu can be hidden with the `contextMenu` setting, in which case the commands stay available from the command palette and the shortcuts.
 
 ![The Highlight context submenu](docs/screenshots/context-menu.png)
 
@@ -49,7 +51,7 @@ Right click a selection in a rendered markdown file or markdown cell and open th
 | `Alt Shift H` | Remove the highlight     | Markdown preview, notebook in command mode |
 | `Alt Shift N` | Show the Highlight panel | Markdown preview, notebook in command mode |
 
-`Alt H` applies the default color from the settings, whereas `Alt N` on a selection without a highlight opens the note popover with the color swatches, so one keystroke picks the color and writes the note together. `Alt Shift N` only shows the panel and never hides it, so close the panel from its sidebar tab. Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight.
+`Alt H` applies the default color from the settings, whereas `Alt N` on a selection without a highlight opens the note popover with the color swatches, so one keystroke picks the color and writes the note together. Nothing is written until Save, the chosen color is held back until then, and the color and the note reach the document as one undo step. Saving with an empty note creates a plain highlight without a footnote. `Alt Shift N` only shows the panel and never hides it, so close the panel from its sidebar tab. Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight. When the draft differs from what is stored, `Escape` and the Cancel button first ask Discard your changes with the buttons Keep editing and Discard, and pressing `Escape` a second time answers Keep editing, so a draft is only lost by an explicit choice. Clicking elsewhere on the page never discards a draft and never pulls focus away from where you clicked, and while a save is running the Save and Cancel buttons are disabled so that a double click cannot write twice.
 
 On macOS, Option combined with a letter types a special character in some keyboard layouts, so if `Alt H` does nothing on your machine, rebind the commands to a combination that your layout leaves alone.
 
@@ -57,13 +59,15 @@ The whole workflow also works without a mouse. Enable caret browsing in the brow
 
 ### Panel
 
-The Highlight panel opens in the right sidebar. It lists the highlights of the active markdown file, or of all markdown cells of the active notebook in order, with color filter chips, the text, and the note. Clicking an entry scrolls to the highlight, flashes it and moves keyboard focus to it, notes can be edited inline, and orphaned notes are listed with a delete button.
+The Highlight panel opens in the right sidebar. It lists the highlights of the active markdown file, or of all markdown cells of the active notebook in order, with color filter chips, the text, and the note. Clicking an entry scrolls to the highlight, flashes it and moves keyboard focus to it, notes can be edited inline, and orphaned notes are listed with a delete button. The inline editor follows the same rule as the popover, so `Escape` on a changed draft asks before discarding and a second `Escape` keeps editing. Rows keep their identity when highlights above them are added or removed, which keeps an open editor attached to its own highlight, and the buttons of a row are named after its highlight text, color and cell, so a screen reader announces which highlight a button acts on. Sources too long to analyse are listed with a warning.
 
 ![The Highlight panel next to a notebook](docs/screenshots/panel.png)
 
 ### Export
 
 The panel can copy a study sheet to the clipboard or save it next to the document as `<name>-highlights.md` and open it. The sheet is itself markdown that keeps the `==text==` syntax, so it renders in color inside JupyterLab and still reads well anywhere else.
+
+Saving always asks Replace existing file when the target already exists, with Cancel as the default button, and a double click opens only one dialog. A sheet written by the extension carries a marker line that does not depend on the interface language, which is how the extension recognises its own sheets. When `<name>-highlights.md` exists but is not the sheet of this document, for example a file you wrote yourself, the sheet goes to `<name>-<ext>-highlights.md` instead, so `lecture.md` and `lecture.ipynb` never fight over one file. Any error other than a missing file while checking whether the target exists is reported and stops the save, and it is never mistaken for an absent file. A source that is too long to analyse is skipped with a visible warning, and the sheet gets a note saying which source was left out.
 
 ```markdown
 # Highlights of lecture.md
@@ -83,7 +87,7 @@ Open Settings, Settings Editor, Highlight. The same keys can be set in the JSON 
 | `defaultColor`          | string  | `yellow` | Palette color used for `==text==` and when no color is chosen.                                |
 | `notePrefix`            | string  | `hl-`    | Prefix of the footnote labels that store notes, so `hl-` produces `[^hl-1]`.                  |
 | `saveAfterEdit`         | boolean | `true`   | Save a markdown file right after a highlight or note changes. Notebooks are never saved.      |
-| `confirmRemoveWithNote` | boolean | `true`   | Ask before removing a highlight that has a note.                                              |
+| `confirmRemoveWithNote` | boolean | `true`   | Ask before deleting a note, alone or with its highlight.                                      |
 | `contextMenu`           | boolean | `true`   | Show the Highlight submenu in the context menu of rendered markdown.                          |
 | `tooltipDelay`          | integer | `300`    | Milliseconds to wait before a note tooltip appears on hover, from 0 to 5000.                  |
 

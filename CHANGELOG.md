@@ -17,4 +17,22 @@ All notable changes to this project are documented in this file. The format foll
 - Public `IHighlightRegistry` token for adding colors and menu actions, reading the selection and listening to changes.
 - Support for JupyterLab 4.0 to 4.6 and Python 3.9 to 3.14.
 
+### Changed
+
+- Escape or Cancel on a changed note draft asks Discard your changes with Keep editing and Discard, in the popover and in the inline editor of the panel, and a second Escape keeps editing. Clicking elsewhere never discards a draft or steals focus.
+- Save and Cancel are disabled in the popover while a save runs, and in mark mode the chosen color is staged until Save and applied together with the note as one undo step.
+- Saving a study sheet always asks Replace existing file when the target exists, with Cancel as the default button, and Replace, Remove highlight and Delete note dialogs default to Cancel.
+- The export uses the single term study sheet, recognises its own sheets by a marker line that does not depend on the interface language, and writes `<name>-<ext>-highlights.md` when `<name>-highlights.md` is a file the extension did not write.
+- The setting `confirmRemoveWithNote` now describes deleting a note alone or together with its highlight, and the underline pattern choices of the palette schema are listed with `oneOf` titles.
+- Panel rows keep stable keys when highlights above them change, and their buttons are named after the highlight text, color and cell.
+
+### Fixed
+
+- Notebook cells with `editable: false` metadata and read only documents are never edited and refuse with a message.
+- Applying and then removing a highlight returns the original bytes even when lines end in trailing spaces.
+- Notes can no longer add footnote definitions of their own, including through ordered list prefixes.
+- Saving a new highlight with an empty note creates a plain highlight, and a selection over several cells skips cells that cannot or need not change instead of failing as a whole.
+- Errors other than a missing file while checking whether the export target exists are reported instead of being treated as absent, and a double click no longer opens two dialogs.
+- Sources over about 50,000 characters are rendered as stock markdown and reported in the panel and the study sheet instead of freezing the page.
+
 [Unreleased]: https://github.com/OWNER/jupyterlab-highlight/commits/main

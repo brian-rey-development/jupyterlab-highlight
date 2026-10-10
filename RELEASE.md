@@ -1,6 +1,6 @@
 # Making a release
 
-Releases are cut by pushing a version tag. The workflow in `.github/workflows/release.yml` first checks that the tagged commit is reachable from `origin/main` and that the tag equals the version in `package.json`, then calls the whole build workflow (lint, type check, unit tests, production build, package install checks and the browser tests on every supported platform) as a reusable workflow. Only when that passes does it publish, and both registries receive the very same files, because the wheel, the sdist and the npm tarball are built once and uploaded as artifacts that the publishing jobs download. PyPI uses trusted publishing, npm uses an access token together with provenance, and a final job attaches all three files to the GitHub release. Nothing in this repository publishes automatically from a branch, and every action is pinned to a commit SHA that Dependabot keeps current.
+Releases are cut by pushing a version tag. The workflow in `.github/workflows/release.yml` first checks that the tagged commit is reachable from `origin/main` and that the tag equals the version in `package.json`, then calls the whole build workflow (lint, type check, unit tests, production build, package install checks and the browser tests on every supported platform) as a reusable workflow. Only when that passes does it publish, and both registries receive the very same files, because the wheel, the sdist and the npm tarball are built once and uploaded as artifacts that the publishing jobs download. PyPI uses trusted publishing, npm uses an access token together with provenance, and a final job attaches all three files to the GitHub release. Nothing in this repository publishes automatically from a branch, and every action is pinned to a commit SHA, and the Python tools of the workflows (JupyterLab, `jupyter-builder` and `twine`) are pinned to exact versions in `.github/requirements`, all of which Dependabot keeps current. Checkouts that do not push run with `persist-credentials: false`, so no job keeps a token in the working copy.
 
 ## One time setup
 
@@ -18,6 +18,7 @@ On GitHub, create the two environments `pypi` and `npm` under Settings, Environm
 
    ```bash
    pnpm install --frozen-lockfile
+   pnpm --dir ui-tests install --frozen-lockfile
    pnpm lint:check
    pnpm typecheck
    pnpm test
@@ -40,12 +41,12 @@ This is how to inspect exactly what the workflow will build, without uploading a
 pnpm clean:all
 pnpm install --frozen-lockfile
 uv venv
-uv pip install "jupyterlab>=4.0.0,<5" "jupyter-builder==1.2.3"
+uv pip install -r .github/requirements/jupyterlab.txt -r .github/requirements/jupyter-builder.txt
 source .venv/bin/activate
 pnpm build:prod
-uv build
+UV_BUILD_CONSTRAINT=.github/requirements/jupyter-builder.txt uv build
 pnpm pack --pack-destination dist
-uvx twine==7.0.0 check dist/jupyterlab_highlight*
+uv run --no-project --with-requirements .github/requirements/twine.txt twine check dist/jupyterlab_highlight*
 ```
 
 The sdist ships the compiled extension, so installing it never needs Node.js, and `uv build` produces the wheel from that sdist. To check an install, create a fresh environment with `uv venv .check`, install the wheel into it together with JupyterLab, and confirm that `.check/bin/jupyter labextension list` shows `jupyterlab-highlight` as enabled and OK.

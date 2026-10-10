@@ -43,13 +43,13 @@ In development mode the install also leaves a symlink named `jupyterlab-highligh
 
 ```bash
 pnpm lint:check   # stylelint, prettier and eslint
-pnpm typecheck    # tsc over sources and tests
+pnpm typecheck    # tsc over sources, unit tests and ui-tests
 pnpm test         # vitest with coverage
 ```
 
-`pnpm lint` applies the automatic fixes. The unit tests cover the core and the DOM mapping with table driven and property based cases, and `pnpm test` fails when coverage drops below the thresholds in `vitest.config.mts`. Run `PROPERTY_RUNS=10000 pnpm vitest run src/core/__tests__/property.spec.ts` after changing the planning code.
+`pnpm typecheck` needs the browser test dependencies as well, so run `pnpm install` inside `ui-tests` once. `pnpm lint` applies the automatic fixes. The unit tests cover the core, the DOM mapping and the lab layer. Coverage thresholds of 90 percent for lines, functions and statements and 85 percent for branches apply to `src/core` and `src/dom` only, while `src/lab` is measured and reported without a threshold, because its widgets are exercised mostly by the browser tests, and `pnpm test` fails when the core or the DOM mapping drops below them. Run `PROPERTY_RUNS=10000 pnpm vitest run src/core/__tests__/property.spec.ts` after changing the planning code.
 
-The pre-commit hooks run the same tools. Install them once with `uvx pre-commit install`. Their revisions are pinned to commit SHAs, and `uvx pre-commit autoupdate --freeze` moves them forward.
+The pre-commit hooks run the same tools, including eslint over the browser tests, whose helpers obey the same function length and assertion rules as the sources. Install them once with `uvx pre-commit install`. Their revisions are pinned to commit SHAs, and `uvx pre-commit autoupdate --freeze` moves them forward. The Python tools used by CI are pinned in `.github/requirements`, which Dependabot watches, so raise a version there instead of inside a workflow.
 
 ## Integration tests
 
