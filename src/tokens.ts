@@ -1,0 +1,88 @@
+import { Token } from '@lumino/coreutils';
+import type { IDisposable } from '@lumino/disposable';
+import type { ISignal } from '@lumino/signaling';
+import type { Widget } from '@lumino/widgets';
+import type { ChangeKind, IPaletteEntry } from './core';
+
+/** A color offered by the extension. Names follow `[a-z][a-z0-9-]*`. */
+export type IHighlightColor = IPaletteEntry;
+
+/** A highlight as listed for a document. */
+export interface IHighlightInfo {
+  /** Document path relative to the server root. */
+  readonly path: string;
+  /** Position of the containing source, 0 for files, cell index for notebooks. */
+  readonly sourceIndex: number;
+  /** Position of the highlight inside its source, in document order. */
+  readonly index: number;
+  /** Visible text with whitespace collapsed. */
+  readonly text: string;
+  /** Highlighted content as markdown, inline formatting included. */
+  readonly markdown: string;
+  /** Resolved color name (the default color for `==text==`). */
+  readonly color: string;
+  /** Note markdown, or null when the highlight has no note. */
+  readonly note: string | null;
+  /** True when the highlight references a note that has no definition. */
+  readonly noteMissing: boolean;
+}
+
+/** Emitted after the extension changed a document. */
+export interface IHighlightChange {
+  readonly kind: ChangeKind;
+  readonly path: string;
+  readonly text: string;
+  readonly color: string | null;
+  readonly note: string | null;
+}
+
+/** What the current selection or right clicked highlight refers to. */
+export interface IHighlightSelection {
+  readonly path: string;
+  /** Selected text as the reader sees it. */
+  readonly text: string;
+  /** Highlights touched by the selection. */
+  readonly highlights: readonly IHighlightInfo[];
+}
+
+/** A command added to the Highlight context submenu. */
+export interface IHighlightMenuAction {
+  /** Id of a command registered by the caller. */
+  readonly command: string;
+  /** Lower ranks come first. Built in items use ranks 0 to 99. */
+  readonly rank?: number;
+  /** Optional arguments passed to the command. */
+  readonly args?: Record<string, string | number | boolean>;
+}
+
+/**
+ * Public API of jupyterlab-highlight for other extensions.
+ *
+ * Contract. Methods never throw for unknown widgets, they return empty
+ * results. Disposables returned by `add*` methods undo exactly that
+ * addition. Signals fire only for edits made through this extension, not
+ * for edits typed by hand.
+ */
+export interface IHighlightRegistry {
+  /** Effective palette: user settings followed by colors added at runtime. */
+  readonly palette: readonly IHighlightColor[];
+  /** Name of the color used for `==text==`. */
+  readonly defaultColor: string;
+  /** Fires when the palette or the default color changes. */
+  readonly paletteChanged: ISignal<IHighlightRegistry, readonly IHighlightColor[]>;
+  /** Fires after a highlight or note is added, changed or removed. */
+  readonly changed: ISignal<IHighlightRegistry, IHighlightChange>;
+  /** Add a color. Ignored with a console warning when the name is taken. */
+  addColor(color: IHighlightColor): IDisposable;
+  /** Add an item to the Highlight context submenu. */
+  addMenuAction(action: IHighlightMenuAction): IDisposable;
+  /** The selection captured for the open context menu, or the current one. */
+  currentSelection(): IHighlightSelection | null;
+  /** Highlights of a markdown document or notebook widget, in order. */
+  highlightsOf(widget: Widget): readonly IHighlightInfo[];
+}
+
+export const IHighlightRegistry = new Token<IHighlightRegistry>(
+  'jupyterlab-highlight:IHighlightRegistry',
+  'Highlights and notes in markdown: palette, menu actions and change events.'
+);
