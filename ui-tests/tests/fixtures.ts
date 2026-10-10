@@ -1,3 +1,9 @@
+import {
+  Classes,
+  CommandIds,
+  PANEL_ID as EXTENSION_PANEL_ID
+} from '../../src/lab/constants';
+
 export const STATELESS =
   '1. **It is stateless.** Each call is independent. The model carries nothing from one request to the next.\n2. **It is bounded.** The context window is finite.\n';
 export const CONTEXT =
@@ -25,22 +31,22 @@ export const MENU_LABELS = {
 } as const;
 
 export const COMMAND_IDS = {
-  togglePanel: 'jupyterlab-highlight:toggle-panel',
+  togglePanel: CommandIds.togglePanel,
   markdownViewerOpen: 'markdownviewer:open',
   docmanagerOpen: 'docmanager:open',
   docmanagerSave: 'docmanager:save'
 } as const;
 
 export const CLASS_NAMES = {
-  mark: 'jp-hl',
+  mark: Classes.mark,
   hasNote: 'jp-hl-has-note',
-  flash: 'jp-hl-flash',
-  popover: 'jp-hl-Popover',
-  tooltip: 'jp-hl-Tooltip',
-  panelSection: 'jp-hl-Panel-section'
+  flash: Classes.flash,
+  popover: Classes.popover,
+  tooltip: Classes.tooltipRoot,
+  panelSection: Classes.panelSection
 } as const;
 
-export const PANEL_ID = 'jp-hl-panel';
+export const PANEL_ID = EXTENSION_PANEL_ID;
 
 const NOTEBOOK_FORMAT = 4;
 const NOTEBOOK_MINOR_FORMAT = 5;

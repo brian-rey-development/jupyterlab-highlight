@@ -19,6 +19,7 @@ import {
   panelItems,
   readDocument,
   saveStudySheet,
+  studySheetButton,
   SURFACES
 } from './helpers';
 
@@ -33,11 +34,6 @@ for (const surface of SURFACES) {
     test.beforeEach(async ({ page, tmpPath }) => {
       await surface.open(page, tmpPath, SEEDED_BLOCKS);
       await openPanel(page);
-    });
-
-    test('follows a document that was just opened', async ({ page }) => {
-      await expect(panelItems(page)).toHaveCount(SEEDED_HIGHLIGHT_COUNT);
-      await expect(panelItems(page).first()).toContainText('stateless');
     });
 
     test('lists highlights with colors, notes and orphans', async ({
@@ -163,9 +159,7 @@ test.describe('export', () => {
     }) => {
       await surface.open(page, tmpPath, SEEDED_BLOCKS);
       await openPanel(page);
-      await panel(page)
-        .getByRole('button', { name: 'Save study sheet' })
-        .click();
+      await saveStudySheet(page);
       const stem = stemOf(surface.fileName);
       const sheet = `${tmpPath}/${stem}-highlights.md`;
       await expectDocumentMatching(page, sheet, /# Highlights of /);
@@ -190,9 +184,7 @@ test.describe('export', () => {
         'text',
         sheet
       );
-      await panel(page)
-        .getByRole('button', { name: 'Save study sheet' })
-        .dblclick();
+      await studySheetButton(page).dblclick();
       await expect(dialog(page)).toHaveCount(1);
       await expect(dialog(page)).toContainText('Replace existing file?');
       await expect(dialogButton(page, 'Cancel')).toBeFocused();

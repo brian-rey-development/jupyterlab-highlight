@@ -96,13 +96,26 @@ export async function readDocument(
 
 export async function showMarkdownPreview(
   page: IJupyterLabPageFixture,
-  path: string
+  path: string,
+  readyText: string = STATELESS_WORD
 ): Promise<void> {
   await executeCommand(page, COMMAND_IDS.markdownViewerOpen, { path });
   await page
     .locator('.jp-MarkdownViewer .jp-RenderedMarkdown')
-    .filter({ hasText: STATELESS_WORD })
+    .filter({ hasText: readyText })
     .waitFor();
+}
+
+export async function openMarkdownText(
+  page: IJupyterLabPageFixture,
+  dir: string,
+  text: string,
+  readyText: string
+): Promise<string> {
+  const path = `${dir}/custom.md`;
+  await page.contents.uploadContent(text, 'text', path);
+  await showMarkdownPreview(page, path, readyText);
+  return path;
 }
 
 export async function dismissKernelDialog(
@@ -386,10 +399,14 @@ export async function openLockedNotebook(
   return path;
 }
 
+export function studySheetButton(page: IJupyterLabPageFixture): Locator {
+  return panel(page).getByRole('button', { name: 'Save study sheet' });
+}
+
 export async function saveStudySheet(
   page: IJupyterLabPageFixture
 ): Promise<void> {
-  await panel(page).getByRole('button', { name: 'Save study sheet' }).click();
+  await studySheetButton(page).click();
 }
 
 export async function pressInSelection(

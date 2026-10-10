@@ -72,13 +72,15 @@
         },
         "color": {
           "title": "Light theme color",
-          "description": "Background in light themes, as hex or rgb(a).",
-          "type": "string"
+          "description": "Background in light themes, as hex (#rgb, #rgba, #rrggbb or #rrggbbaa) or rgb(a).",
+          "type": "string",
+          "pattern": "^\\s*(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[Rr][Gg][Bb][Aa]?\\(\\s*(?:(?:25[0-4]|2[0-4]\\d|1?\\d?\\d)(?:\\.\\d+)?|255)\\s*,\\s*(?:(?:25[0-4]|2[0-4]\\d|1?\\d?\\d)(?:\\.\\d+)?|255)\\s*,\\s*(?:(?:25[0-4]|2[0-4]\\d|1?\\d?\\d)(?:\\.\\d+)?|255)\\s*(?:,\\s*(?:0(?:\\.\\d+)?|1(?:\\.0+)?|\\.\\d+)\\s*)?\\))\\s*$"
         },
         "darkColor": {
           "title": "Dark theme color",
           "description": "Background in dark themes, as hex or rgb(a). Defaults to the light theme color.",
-          "type": "string"
+          "type": "string",
+          "pattern": "^(?:\\s*|\\s*(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[Rr][Gg][Bb][Aa]?\\(\\s*(?:(?:25[0-4]|2[0-4]\\d|1?\\d?\\d)(?:\\.\\d+)?|255)\\s*,\\s*(?:(?:25[0-4]|2[0-4]\\d|1?\\d?\\d)(?:\\.\\d+)?|255)\\s*,\\s*(?:(?:25[0-4]|2[0-4]\\d|1?\\d?\\d)(?:\\.\\d+)?|255)\\s*(?:,\\s*(?:0(?:\\.\\d+)?|1(?:\\.0+)?|\\.\\d+)\\s*)?\\))\\s*)$"
         },
         "pattern": {
           "title": "Underline pattern",
@@ -100,7 +102,7 @@
   "properties": {
     "palette": {
       "title": "Palette",
-      "description": "Highlight colors. Invalid entries are ignored and an empty palette falls back to the default one.",
+      "description": "Highlight colors. Invalid entries are ignored and a warning is shown when that happens, and an empty palette falls back to the default one.",
       "type": "array",
       "items": {
         "$ref": "#/definitions/paletteEntry"
