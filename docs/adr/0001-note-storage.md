@@ -121,8 +121,9 @@ Use option A, footnote syntax, for both `.md` files and notebook cells.
 The syntax is plain markdown, so documents carry no version marker; adding
 one would be noise in every file. The rules are
 
-1. Syntax version 1 is what this ADR and the README describe. The constant
-   `SYNTAX_VERSION` in `src/core/syntax.ts` records it.
+1. Syntax version 1 is what this ADR and the README describe. The version is
+   documented here only and is not a constant in the code, because nothing at
+   runtime branches on it.
 2. Later versions may only add forms. Every document valid under version 1
    must keep parsing to the same highlights and notes.
 3. If a breaking change is ever unavoidable, it ships with a command that
