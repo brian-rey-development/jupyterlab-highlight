@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { COLOR_LABELS, OVERVIEW_BLOCKS } from './fixtures';
 import {
   hostWith,
+  menuItem,
   marks,
   openHighlightMenu,
   openPanel,
@@ -40,6 +41,7 @@ test.describe('README screenshots', () => {
     const host = hostWith(page, MARKDOWN_SURFACE, 'context window');
     const point = await selectText(host, 'context window');
     await openHighlightMenu(page, point);
+    await expect(menuItem(page, COLOR_LABELS.keyIdea)).toBeVisible();
     await page.screenshot({ path: target('context-menu.png') });
   });
 

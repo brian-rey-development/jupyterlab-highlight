@@ -154,9 +154,9 @@
     },
     "notePrefix": {
       "title": "Note label prefix",
-      "description": "Prefix of the footnote labels that store notes, for example hl- gives [^hl-1].",
+      "description": "Prefix of the footnote labels that store notes, for example hl- gives [^hl-1]. Up to 59 characters, which leaves room for a counter of five digits inside the 64 characters a label may have.",
       "type": "string",
-      "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]{0,62})?$",
+      "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]{0,58})?$",
       "default": "hl-"
     },
     "saveAfterEdit": {
@@ -179,7 +179,7 @@
     },
     "tooltipDelay": {
       "title": "Note tooltip delay",
-      "description": "Milliseconds to wait before showing a note on hover.",
+      "description": "Milliseconds to wait before showing a note when the pointer rests on a highlight or when keyboard focus reaches it.",
       "type": "integer",
       "minimum": 0,
       "maximum": 5000,

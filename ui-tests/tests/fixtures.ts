@@ -32,6 +32,7 @@ export const MENU_LABELS = {
 
 export const COMMAND_IDS = {
   togglePanel: CommandIds.togglePanel,
+  exportClipboard: CommandIds.exportClipboard,
   markdownViewerOpen: 'markdownviewer:open',
   docmanagerOpen: 'docmanager:open',
   docmanagerSave: 'docmanager:save'
@@ -103,3 +104,13 @@ export const OVERVIEW_BLOCKS: readonly string[] = [
   "Because the model's knowledge is frozen and its input bounded, you need ==**context**, a deliberate process for putting the right information in front of it==.\n",
   `Chip Huyen's book ==blue:*AI Engineering*==[^hl-2] (2025) gave it a fuller treatment, and it is on the ==purple:reading list==.\n\n[^hl-2]: Read chapters 5 and 6 before the exam.\n`
 ];
+
+export const HOSTILE_CELL = '>\t<div>&amp;x\n';
+export const FINE_CELL = 'A perfectly ==fine== cell.\n';
+export const PALETTE_ENTRY_LABEL = 'Copy Study Sheet to Clipboard';
+
+export const ABOVE_BLOCKS: readonly string[] = [
+  'The first paragraph says alpha.\n',
+  'The second paragraph says ==beta==.\n'
+];
+export const REPEATED_TEXT = 'one ==foo== two ==foo== three\n';

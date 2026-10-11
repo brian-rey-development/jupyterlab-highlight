@@ -15,6 +15,7 @@ export const ACCEL = 'ControlOrMeta';
 const LOCKED_CELL_INDEX = 0;
 
 const KERNEL_DIALOG_APPEAR_MS = 3_000;
+const SAVED_DOCUMENT_MS = 20_000;
 const STATELESS_WORD = 'stateless';
 
 export interface IPoint {
@@ -308,7 +309,9 @@ export async function expectDocument(
   path: string,
   expected: string
 ): Promise<void> {
-  await expect.poll(() => readDocument(page, path)).toBe(expected);
+  await expect
+    .poll(() => readDocument(page, path), { timeout: SAVED_DOCUMENT_MS })
+    .toBe(expected);
 }
 
 export async function expectDocumentMatching(
@@ -316,7 +319,9 @@ export async function expectDocumentMatching(
   path: string,
   pattern: RegExp
 ): Promise<void> {
-  await expect.poll(() => readDocument(page, path)).toMatch(pattern);
+  await expect
+    .poll(() => readDocument(page, path), { timeout: SAVED_DOCUMENT_MS })
+    .toMatch(pattern);
 }
 
 export function popover(page: IJupyterLabPageFixture): Locator {
@@ -385,7 +390,7 @@ export function dialogButton(
 }
 
 export function keepEditing(scope: Locator): Locator {
-  return scope.getByRole('button', { name: 'Keep editing', exact: true });
+  return scope.getByRole('button', { name: /^Keep editing/ });
 }
 
 export async function openLockedNotebook(

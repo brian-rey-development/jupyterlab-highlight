@@ -206,6 +206,7 @@ for (const surface of SURFACES) {
       await surface.open(page, tmpPath);
       await highlightText(page, surface, 'stateless');
       await addNoteTo(page, marks(page), NOTE);
+      await marks(page).blur();
       await marks(page).focus();
       await expect(tooltip(page)).toContainText(NOTE);
       await expect(marks(page)).toHaveAttribute('aria-describedby', /.+/);

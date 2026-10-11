@@ -1,8 +1,8 @@
 # Integration tests
 
-This folder holds the browser tests of the extension. They are written for the [Playwright](https://playwright.dev/docs/intro) test runner with the [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helpers that ship with JupyterLab, so each test drives a real JupyterLab served by the configuration in [jupyter_server_test_config.py](./jupyter_server_test_config.py). The Playwright settings live in [playwright.config.js](./playwright.config.js), `tests/fixtures.ts` holds the sample markdown and the constants shared by the specs, with class names and command ids imported from `src/lab/constants.ts` so they cannot drift, and `tests/helpers.ts` holds the page helpers that open it as a markdown preview or as notebook cells.
+This folder holds the browser tests of the extension. They are written for the [Playwright](https://playwright.dev/docs/intro) test runner with the [Galata](https://github.com/jupyterlab/jupyterlab/tree/main/galata) helpers that ship with JupyterLab, so each test drives a real JupyterLab served by the configuration in [jupyter_server_test_config.py](./jupyter_server_test_config.py). The Playwright settings live in [playwright.config.js](./playwright.config.js), `tests/fixtures.ts` holds the sample markdown and the constants shared by the specs, with class names and command ids imported from `src/lab/constants.ts`, and `tests/helpers.ts` holds the page helpers that open it as a markdown preview or as notebook cells.
 
-The suite is a separate pnpm project, so its dependencies never leak into the extension bundle, and `pnpm typecheck` at the root also type checks it with `ui-tests/tsconfig.json`. All commands below start at the repository root.
+The fixtures import the production constants on purpose, so renaming a class or a command breaks the type check of the suite loudly instead of leaving tests that pass against names nobody uses. Do not copy those strings into the specs. The suite is a separate pnpm project, so its dependencies never leak into the extension bundle, and `pnpm typecheck` at the root also type checks it with `ui-tests/tsconfig.json`. All commands below start at the repository root.
 
 ## Run the tests
 
@@ -22,6 +22,10 @@ pnpm test
 ```
 
 Failing tests leave a video and a trace in `ui-tests/test-results`, and the HTML report opens in the browser when the run ends.
+
+## What the suite covers
+
+Besides the basics, `tests/panel-identity.spec.ts` checks that an inline note editor of the panel stays attached to its highlight when a highlight is inserted above it, that a save on repeated text never lands on the first match, and that a hostile notebook cell (`>`, a tab, `<div>` and an entity) next to a normal cell leaves the command palette and the panel working. These specs were type checked and linted but not run when they were written, because Galata needs a running JupyterLab, so run the whole suite once before a release.
 
 ## Debug and create tests
 
