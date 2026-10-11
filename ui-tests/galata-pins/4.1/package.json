@@ -1,0 +1,19 @@
+{
+  "name": "jupyterlab-highlight-ui-tests",
+  "version": "1.0.0",
+  "description": "Galata integration tests for jupyterlab-highlight",
+  "private": true,
+  "scripts": {
+    "start": "jupyter lab --config jupyter_server_test_config.py",
+    "test": "playwright test",
+    "screenshots": "CAPTURE_SCREENSHOTS=1 playwright test screenshots",
+    "test:update": "playwright test --update-snapshots",
+    "browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@jupyterlab/galata": "~5.1.8",
+    "@playwright/test": "^1.60.0",
+    "typescript": "~5.5.4"
+  },
+  "packageManager": "pnpm@10.34.6"
+}

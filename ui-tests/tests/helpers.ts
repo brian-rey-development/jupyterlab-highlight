@@ -11,8 +11,13 @@ import {
 } from './fixtures';
 
 export const ACCEL = 'ControlOrMeta';
+export const SHORTCUT_MODIFIER =
+  process.platform === 'darwin' ? 'Control' : 'Alt';
 
 const LOCKED_CELL_INDEX = 0;
+// JupyterLab 4.1 draws the active cell toolbar over the first line of a
+// markdown cell, where it would catch the right clicks these tests aim at text.
+const CELL_TOOLBAR_PASS_THROUGH = '.jp-cell-toolbar { pointer-events: none; }';
 
 const KERNEL_DIALOG_APPEAR_MS = 3_000;
 const SAVED_DOCUMENT_MS = 20_000;
@@ -154,6 +159,7 @@ export async function showNotebook(
   );
   await dismissKernelDialog(page);
   await page.locator('.jp-MarkdownCell .jp-RenderedMarkdown').first().waitFor();
+  await page.addStyleTag({ content: CELL_TOOLBAR_PASS_THROUGH });
 }
 
 export const MARKDOWN_SURFACE: ISurface = {

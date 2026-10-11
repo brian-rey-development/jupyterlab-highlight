@@ -37,18 +37,18 @@ The three images under `docs/screenshots` are produced by `tests/screenshots.spe
 
 ## Test against another JupyterLab
 
-Galata follows the JupyterLab release line, so a run against the oldest supported JupyterLab pins both together.
+Galata follows the JupyterLab release line, so a run against an older JupyterLab pins both together. Each directory under `galata-pins` is named after a JupyterLab minor from 4.0 to 4.5 and holds a `package.json` and a `pnpm-lock.yaml` that pin the matching Galata minor, for example `galata-pins/4.1` pins Galata `~5.1.8`.
 
 ```bash
-uv pip install "jupyterlab==4.0.13"
+uv pip install "jupyterlab==4.1.8"
 cd ui-tests
-cp galata-legacy/package.json package.json
-cp galata-legacy/pnpm-lock.yaml pnpm-lock.yaml
+cp galata-pins/4.1/package.json package.json
+cp galata-pins/4.1/pnpm-lock.yaml pnpm-lock.yaml
 pnpm install --frozen-lockfile
 pnpm test
 ```
 
-The committed `pnpm-lock.yaml` pins Galata 5.6 for every JupyterLab 4.6 job. The 4.0 job uses `galata-legacy/package.json` and its own `pnpm-lock.yaml`, which pin Galata `~5.0.5` and are copied over the files of `ui-tests` before `pnpm install --frozen-lockfile`, so both legs install from a committed lockfile. CI fails the 4.0 leg when the two manifests differ in anything but the Galata range, so change both together when you add a dependency. Run `git checkout ui-tests/package.json ui-tests/pnpm-lock.yaml` afterwards to drop the temporary copy.
+The committed `pnpm-lock.yaml` pins Galata 5.6 for every JupyterLab 4.6 job. The jobs for 4.0 to 4.5 copy their pin directory over the files of `ui-tests` before `pnpm install --frozen-lockfile`, so every leg installs from a committed lockfile. CI fails an older leg when any pin manifest differs from `package.json` in anything but the Galata range, so change all of them together when you add a dependency, then regenerate each lockfile with `pnpm install --lockfile-only` inside its directory. Run `git checkout ui-tests/package.json ui-tests/pnpm-lock.yaml` afterwards to drop the temporary copy.
 
 ## Upgrade Playwright
 

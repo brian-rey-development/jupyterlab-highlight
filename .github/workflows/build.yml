@@ -144,19 +144,39 @@ jobs:
           - os: ubuntu-latest
             python: '3.9'
             jupyterlab: '4.0.13'
-            frozen: false
+            pins: '4.0'
+          - os: ubuntu-latest
+            python: '3.13'
+            jupyterlab: '4.1.8'
+            pins: '4.1'
+          - os: ubuntu-latest
+            python: '3.13'
+            jupyterlab: '4.2.7'
+            pins: '4.2'
+          - os: ubuntu-latest
+            python: '3.13'
+            jupyterlab: '4.3.8'
+            pins: '4.3'
+          - os: ubuntu-latest
+            python: '3.13'
+            jupyterlab: '4.4.10'
+            pins: '4.4'
+          - os: ubuntu-latest
+            python: '3.13'
+            jupyterlab: '4.5.11'
+            pins: '4.5'
           - os: ubuntu-latest
             python: '3.13'
             jupyterlab: '4.6.4'
-            frozen: true
+            pins: ''
           - os: macos-latest
             python: '3.13'
             jupyterlab: '4.6.4'
-            frozen: true
+            pins: ''
           - os: windows-latest
             python: '3.13'
             jupyterlab: '4.6.4'
-            frozen: true
+            pins: ''
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -188,24 +208,24 @@ jobs:
         run: uv pip install --system "jupyterlab==${{ matrix.jupyterlab }}" dist/jupyterlab_highlight*.whl
 
       - name: Install the test dependencies
-        if: matrix.frozen
+        if: matrix.pins == ''
         working-directory: ui-tests
         shell: bash
         run: |
           pnpm install --frozen-lockfile
           pnpm browsers
 
-      # Galata 5.6 cannot drive JupyterLab 4.0, so this leg swaps in the
-      # committed manifest and lockfile of ui-tests/galata-legacy, which
-      # differ only in the pinned Galata range.
-      - name: Install the test dependencies for the oldest JupyterLab
-        if: ${{ !matrix.frozen }}
+      # Galata follows the JupyterLab minor, so each older leg swaps in the
+      # committed manifest and lockfile of ui-tests/galata-pins/<minor>, which
+      # differ from ui-tests only in the pinned Galata range.
+      - name: Install the test dependencies for an older JupyterLab
+        if: matrix.pins != ''
         working-directory: ui-tests
         shell: bash
         run: |
-          node -e "const a=require('./package.json').devDependencies,b=require('./galata-legacy/package.json').devDependencies;delete a['@jupyterlab/galata'];delete b['@jupyterlab/galata'];if(JSON.stringify(a)!==JSON.stringify(b)){console.error('galata-legacy is out of sync with package.json');process.exit(1)}"
-          cp galata-legacy/package.json package.json
-          cp galata-legacy/pnpm-lock.yaml pnpm-lock.yaml
+          node -e "const strip=f=>{const d=require(f).devDependencies;delete d['@jupyterlab/galata'];return JSON.stringify(d)};const main=strip('./package.json');for(const dir of require('fs').readdirSync('galata-pins')){if(strip('./galata-pins/'+dir+'/package.json')!==main){console.error('galata-pins/'+dir+' is out of sync with package.json');process.exit(1)}}"
+          cp "galata-pins/${{ matrix.pins }}/package.json" package.json
+          cp "galata-pins/${{ matrix.pins }}/pnpm-lock.yaml" pnpm-lock.yaml
           pnpm install --frozen-lockfile
           pnpm browsers
 
