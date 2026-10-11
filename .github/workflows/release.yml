@@ -35,15 +35,7 @@ jobs:
       - name: Check that the package metadata points at this repository
         env:
           EXPECTED: https://github.com/${{ github.repository }}
-        run: |
-          set -eu
-          node -e "
-            const p = require('./package.json');
-            const expected = process.env.EXPECTED;
-            const urls = [p.homepage, p.bugs && p.bugs.url, p.repository && p.repository.url];
-            const bad = urls.filter(u => typeof u !== 'string' || u.includes('OWNER') || !u.startsWith(expected));
-            if (bad.length) { console.error('package.json URLs must start with ' + expected + ', got ' + JSON.stringify(urls)); process.exit(1); }
-          "
+        run: node .github/scripts/check-metadata.mjs
 
   ci:
     name: Checks

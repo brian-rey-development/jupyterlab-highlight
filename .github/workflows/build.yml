@@ -48,7 +48,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --dir ui-tests install --frozen-lockfile
-          uv pip install --system -r .github/requirements/jupyterlab.txt -r .github/requirements/jupyter-builder.txt
+          uv pip install --system --require-hashes -r .github/requirements/jupyterlab.txt -r .github/requirements/jupyter-builder.txt
 
       - name: Lint
         run: pnpm lint:check
@@ -58,6 +58,9 @@ jobs:
 
       - name: Unit tests
         run: pnpm test
+
+      - name: Timing budgets (analysis cost and batch planning)
+        run: pnpm exec vitest run --project core src/core/__tests__/cost.spec.ts src/core/__tests__/cost-acceptance.spec.ts src/core/__tests__/batch.spec.ts
 
       - name: Build the extension
         run: pnpm build:prod
@@ -118,10 +121,11 @@ jobs:
         run: |
           set -eux
           uv venv .check
+          uv pip install --python .check --require-hashes -r .github/requirements/jupyterlab.txt
           if [ "${{ matrix.kind }}" = wheel ]; then
-            uv pip install --python .check -r .github/requirements/jupyterlab.txt dist/jupyterlab_highlight*.whl
+            uv pip install --python .check --no-deps dist/jupyterlab_highlight*.whl
           else
-            uv pip install --python .check -r .github/requirements/jupyterlab.txt dist/jupyterlab_highlight*.tar.gz
+            uv pip install --python .check --no-deps dist/jupyterlab_highlight*.tar.gz
           fi
           sudo rm -f "$(which node)" "$(which pnpm)" || true
           .check/bin/jupyter labextension list 2>&1 | tee list.txt

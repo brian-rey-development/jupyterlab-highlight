@@ -10,3 +10,4 @@ dist
 ui-tests/test-results
 ui-tests/playwright-report
 pnpm-lock.yaml
+.copier-answers.yml

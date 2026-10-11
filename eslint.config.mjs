@@ -52,6 +52,17 @@ export default defineConfig([
             regex: '^I[A-Z]',
             match: true
           }
+        },
+        {
+          // IHighlightColor is the public alias exported from src/tokens.ts and
+          // keeps its historical I prefix for API stability.
+          selector: 'typeAlias',
+          filter: { regex: '^IHighlightColor$', match: false },
+          format: null,
+          custom: {
+            regex: '^I[A-Z]',
+            match: false
+          }
         }
       ],
       '@typescript-eslint/no-unused-vars': ['error', { args: 'none' }],
@@ -86,6 +97,10 @@ export default defineConfig([
         { max: 250, skipBlankLines: true, skipComments: true }
       ]
     }
+  },
+  {
+    files: ['.github/scripts/*.mjs', 'scripts/*.mjs'],
+    languageOptions: { globals: globals.node }
   },
   {
     files: ['src/core/**/*.ts', 'src/dom/**/*.ts'],
