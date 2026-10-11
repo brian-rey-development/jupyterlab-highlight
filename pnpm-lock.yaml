@@ -100,6 +100,9 @@ importers:
       '@types/react-addons-linked-state-mixin':
         specifier: ^0.14.22
         version: 0.14.27
+      '@types/react-dom':
+        specifier: ^18.3.7
+        version: 18.3.7(@types/react@18.3.31)
       '@vitest/coverage-v8':
         specifier: ^5.0.3
         version: 5.0.3(vitest@5.0.3)
@@ -139,6 +142,9 @@ importers:
       prettier:
         specifier: ^3.0.0
         version: 3.9.9
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
       rimraf:
         specifier: ^5.0.1
         version: 5.0.10
@@ -1107,6 +1113,11 @@ packages:
 
   '@types/react-addons-linked-state-mixin@0.14.27':
     resolution: {integrity: sha512-yVxzQcKDiq32uziGQ/ka586qSFxz2ePYZ3dTCp4JHJKk/E6M0LP0R28ft3oFAnTGJRFBAB3if3pkP8w57Y04IA==}
+
+  '@types/react-dom@18.3.7':
+    resolution: {integrity: sha512-MEe3UeoENYVFXzoXEWsvcpg6ZvlrFNlOQ7EOsvhI3CfAXwzPfO8Qwuxd40nepsYKqyyVQnTdEfv68q91yLcKrQ==}
+    peerDependencies:
+      '@types/react': ^18.0.0
 
   '@types/react@18.3.31':
     resolution: {integrity: sha512-vfEqpXTvwT91yhmwdfouStN2hSKwTvyRs8qpLfADyrq/kxDw0hZM7Wk9Ug1FELj8hIby+S/+kQCSRFF32nv2Qw==}
@@ -5343,6 +5354,10 @@ snapshots:
   '@types/react-addons-linked-state-mixin@0.14.27':
     dependencies:
       '@types/create-react-class': 15.6.9
+      '@types/react': 18.3.31
+
+  '@types/react-dom@18.3.7(@types/react@18.3.31)':
+    dependencies:
       '@types/react': 18.3.31
 
   '@types/react@18.3.31':

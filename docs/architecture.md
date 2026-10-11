@@ -13,6 +13,11 @@ src/
   index.ts, tokens.ts   plugin list and the public API token
 ```
 
+Imports run one way. `src/core` imports nothing from `src/dom`, `src/lab`
+or JupyterLab, `src/dom` imports only `src/core`, and `src/lab` imports both
+plus JupyterLab. The tables below state the imports of every area, and
+`scripts/check-architecture.mjs` fails when they stop being true.
+
 The core owns every decision about markdown. The lab layer only collects a
 selection, asks the core for a plan, shows the result and applies edits. The
 core is covered by unit and property tests, the lab layer by unit tests on
@@ -76,16 +81,38 @@ small and plays well with real time collaboration.
 
 ### Analysis limit
 
-`tryAnalyze` in `src/core/safe.ts` returns null for sources longer than
-`MAX_ANALYZE_LENGTH`, which is 50,000 characters, for paragraphs with more
-than 5,000 delimiters, and for input that overflows the stack. micromark
-resolves emphasis, links and footnotes in superlinear time, and a hostile
-source such as `*a** ` repeated costs about 3 s at 50,000 characters and 13 s
-at 100,000, which is why the cap sits where the measured worst case stays
-under a second while real notes stay far below it. A source that cannot be
-analysed is not highlighted at all, it is rendered as stock markdown, and
-the panel and the study sheet report it so that a missing highlight is never
-silent.
+`tryAnalyze` in `src/core/safe.ts` returns null instead of analyzing when a
+source is longer than `MAX_ANALYZE_LENGTH`, which is 50,000 characters, when
+`isTooCostly` in `src/core/cost.ts` says so, or when the analysis throws,
+which includes a stack overflow. micromark resolves emphasis, links,
+containers and footnotes in superlinear time, so a hostile source can cost
+seconds at a few tens of thousands of characters. The cost model therefore
+bounds the constructs that cause it before parsing, in one linear pass over
+the lines.
+
+- A container depth cap of 100 markers on one line (`MAX_CONTAINER_DEPTH`).
+- Per run of lines between blank lines, and per document, budgets for the
+  special characters that make micromark rescan (`LIMITS` in `cost.ts`). A
+  run may hold 5,000 emphasis characters, 300 declarations such as `<?`,
+  3,000 tag starts and 8,000 backticks, and a document 8,000, 600, 6,000
+  and 12,000 of them.
+- A run may hold at most 2,500 lazy continuation lines.
+- A budget of 3,000 closing brackets per document (`docClosers`), because a
+  closing bracket without an opener rescans everything before it, with the
+  closer of a definition label on its own line not counted.
+- A work estimate for the constructs that splice the event list. Each
+  container that opens adds a weight of 5 for a quote and 2 for a list item,
+  and each setext underline adds 5 (`SPLICE_WEIGHT`). The estimate multiplied
+  by the source length may not exceed 120,000,000 (`spliceWork`).
+
+Fences are not tracked on purpose, so dense code can be refused, which is
+cheaper than a frozen editor. `src/core/__tests__/cost.spec.ts` times every
+generator of `adversarial.ts` through `tryAnalyze` and requires each to stay
+under one second, whether it is accepted or refused, and
+`cost-acceptance.spec.ts` requires realistic documents to be accepted. A
+source that cannot be analyzed is not highlighted at all, it is rendered as
+stock markdown, and the panel and the study sheet report it so that a
+missing highlight is never silent.
 
 ### Rendering
 
@@ -96,33 +123,65 @@ so the proofs above carry over to the rendered output.
 
 ## The lab layer
 
-The files of `src/lab` are grouped by area. The names below are the real
-modules. Wiring is the composition root, so it may depend on every other
-area and is the only area that creates the pieces and hands them to each
-other. Shared utilities are listed first because any module may use them, and
-they import nothing from the other areas. The remaining areas are listed in
-reading order, from the document up to the interface, and imports mostly
-follow it. The panel and the export are reached from Wiring, the note
-editor is shared by the popover and the panel, and `listing.ts`, which
-turns a source into highlight and note records, is read by the editing UI,
-the panel, the export and the public API.
+The files of `src/lab` are grouped by area, and the tables in this page are
+checked against the source tree by `scripts/check-architecture.mjs`, which
+fails when a module is missing from them, when a listed module does not
+exist, and when the "Imports from" column differs from the imports that the
+code really has (run it with `node scripts/check-architecture.mjs`). Wiring is the
+composition root, so it may depend on every other area and is the only
+area that creates the pieces and hands them to each other. Shared utilities
+are the one area that any module may use, and they import nothing from the
+other areas of the lab layer. The remaining areas are listed in reading
+order, from the document up to the interface. The imports do not form a
+strict stack, because the note editing and the listing areas are used from
+several sides, so the last column is the authority.
 
-| Area                  | Modules                                                                                                                                                                                                                               | Role                                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared utilities      | `ui.ts`, `ui-constants.ts`, `timer.ts`, `keys.ts`, `geometry.ts`, `messages.ts`, `constants.ts`, `icons.ts`, `signals.ts`                                                                                                             | Small DOM helpers, timing, key intents, placement math, user facing messages, shared constants and the change signal. They depend on nothing else in the lab layer, apart from `constants.ts` |
-| Document model        | `sources.ts`, `adapter-base.ts`, `file-adapter.ts`, `notebook-adapter.ts`, `text-source.ts`, `documents.ts`                                                                                                                           | One `IDocumentAdapter` per open document, exposing `IMarkdownSource` objects with `text()`, `isEditable()` and a transactional `apply(edits)`                                                 |
-| Rendering             | `renderer.ts`, `hosts.ts`, `decorator.ts`, `render-guard.ts`, `analysis.ts`                                                                                                                                                           | Renderer factory swap, per host render state, `<mark>` decoration, the parser comparison and a bounded analysis cache                                                                         |
-| Selection and capture | `selection.ts`, `captures.ts`, `segments.ts`, `marks.ts`, `mark-refocus.ts`, `widget-interactions.ts`                                                                                                                                 | Maps the DOM selection to source ranges, holds the segments a menu or click was captured for, finds marks and restores focus after a re-render                                                |
-| Editing               | `actions.ts`, `steps.ts`, `pipeline.ts`, `refusal.ts`, `confirm.ts`                                                                                                                                                                   | Turns a capture into steps, plans and verifies them, applies them atomically per document with a save timeout, decides when to refuse and asks the confirmations                              |
-| Note editing          | `note-draft.ts`, `note-editor.tsx`, `note-save.ts`, `note-route.ts`                                                                                                                                                                   | The draft state machine shared by the popover and the panel, its React editor, the save that finds the live highlight again by ordinal and the routing from a capture to its touched mark     |
-| Editing UI            | `popover.ts`, `popover-session.ts`, `popover-view.ts`, `popover-parts.ts`, `popover-swatches.ts`, `popover-flow.ts`, `popover-commit.ts`, `popover-outside.ts`, `tooltip.ts`, `tooltip-render.ts`, `floating.ts`, `floating-layer.ts` | Note popover with its session, swatches, discard flow and commit, hover tooltip with its markdown renderer, floating placement                                                                |
-| Panel                 | `panel.tsx`, `panel-view.tsx`, `panel-rows.tsx`, `panel-controls.tsx`, `panel-orphans.tsx`, `panel-data.ts`, `panel-deps.ts`, `panel-focus.ts`, `panel-navigation.ts`, `panel-operations.ts`, `panel-status.ts`                       | Sidebar list, inline editor, row identity, focus after removals, jump, orphan deletion and the status line                                                                                    |
-| Listing               | `listing.ts`                                                                                                                                                                                                                          | Turns a source into highlight and note records for the editing UI, the panel, the export and the public API                                                                                   |
-| Export                | `export.ts`, `export-commands.ts`                                                                                                                                                                                                     | The study sheet, its save and clipboard paths, and the commands that expose them                                                                                                              |
-| Wiring                | `plugin.ts`, `extension.ts`, `commands.ts`, `menu.ts`, `settings.ts`, `styles.ts`, `registry.ts`, `api.ts`                                                                                                                            | Plugin activation, command ids and labels, the context submenu, settings, the generated palette stylesheet and the public `IHighlightRegistry`                                                |
+<!-- modules src/lab -->
 
-The core owns the markdown decisions, `src/dom` maps rendered text (`text.ts` reads the rendered tokens and `selection-map.ts` aligns a DOM selection with an analysis), and
-only the lab layer imports JupyterLab.
+| Area                  | Modules                                                                                                                                                                                                                                                | Role                                                                                                                                                                                                                                                                                                                  | Imports from                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Shared utilities      | `ui.ts`, `timer.ts`, `keys.ts`, `geometry.ts`, `messages.ts`, `constants.ts`, `icons.ts`, `signals.ts`, `settings.ts`, `bounded-cache.ts`, `safely.ts`, `controls.tsx`, `floating-layer.ts`, `note-links.ts`                                           | Small DOM helpers, timing, key intents, placement math, user facing messages, shared constants, the validated settings, a cost bounded cache, the guard that keeps a failing callback from reaching menus and commands, shared React controls, the process wide count of open editors and the rendering of note links | core                                                                                                                              |
+| Document model        | `sources.ts`, `adapter-base.ts`, `file-adapter.ts`, `notebook-adapter.ts`, `text-source.ts`, `documents.ts`                                                                                                                                            | One `IDocumentAdapter` per open document, exposing `IMarkdownSource` objects with `text()`, `isEditable()` and `apply(edits)`, plus the tracking of the current document                                                                                                                                              | core                                                                                                                              |
+| Rendering             | `renderer.ts`, `hosts.ts`, `decorator.ts`, `render-guard.ts`, `analysis.ts`                                                                                                                                                                            | Renderer factory swap, per host render state, `<mark>` decoration, the parser comparison and the analysis cache                                                                                                                                                                                                       | Shared utilities, core                                                                                                            |
+| Selection and capture | `selection.ts`, `captures.ts`, `segments.ts`, `marks.ts`, `mark-refocus.ts`, `widget-interactions.ts`                                                                                                                                                  | Maps the DOM selection to source ranges, holds the segments a menu or click was captured for, finds marks and restores focus after a re-render                                                                                                                                                                        | Document model, Editing, Rendering, Shared utilities, core, dom                                                                   |
+| Editing               | `actions.ts`, `steps.ts`, `pipeline.ts`, `commit.ts`, `saving.ts`, `refusal.ts`, `confirm.ts`, `change-event.ts`                                                                                                                                       | Turns a capture into steps, plans and verifies them in `EditPipeline`, commits them to the sources, saves files in the background, decides when to refuse, asks the confirmations and converts planner changes to the public change event                                                                             | Document model, Public API, Rendering, Selection and capture, Shared utilities, core                                              |
+| Note editing          | `note-draft.ts`, `note-editor.tsx`, `note-save.ts`, `note-route.ts`                                                                                                                                                                                    | The draft state machine shared by the popover and the panel, its React editor, the save that finds the live highlight again and the routing from a capture to its touched mark                                                                                                                                        | Editing, Rendering, Selection and capture, Shared utilities, core                                                                 |
+| Editing UI            | `popover.ts`, `popover-session.ts`, `popover-view.ts`, `popover-parts.ts`, `popover-swatches.ts`, `popover-flow.ts`, `popover-commit.ts`, `popover-outside.ts`, `tooltip.ts`, `tooltip-render.ts`, `floating.ts`                                       | Note popover with its session, swatches, discard flow and commit, hover and focus tooltip with its markdown renderer, floating placement                                                                                                                                                                              | Document model, Editing, Listing, Note editing, Rendering, Selection and capture, Shared utilities, core                          |
+| Panel                 | `panel.tsx`, `panel-view.tsx`, `panel-rows.tsx`, `panel-row-note.tsx`, `panel-orphans.tsx`, `panel-data.ts`, `panel-model.ts`, `panel-identity.ts`, `panel-deps.ts`, `panel-focus.ts`, `panel-navigation.ts`, `panel-operations.ts`, `panel-status.ts` | Sidebar list, inline editor, row identity across refreshes, focus after removals, jump, orphan deletion and the status line                                                                                                                                                                                           | Document model, Editing, Export, Listing, Note editing, Public API, Rendering, Selection and capture, Shared utilities, core      |
+| Listing               | `listing.ts`                                                                                                                                                                                                                                           | Turns a source into highlight and note records for the editing UI, the panel, the export and the public API                                                                                                                                                                                                           | Document model, Editing, Public API, Rendering, Selection and capture, Shared utilities, core                                     |
+| Export                | `export.ts`, `export-commands.ts`                                                                                                                                                                                                                      | The study sheet, its save and clipboard paths, and the commands that expose them                                                                                                                                                                                                                                      | Document model, Editing, Listing, Public API, Rendering, Shared utilities, core                                                   |
+| Wiring                | `plugin.ts`, `extension.ts`, `extension-parts.ts`, `commands.ts`, `menu.ts`, `styles.ts`, `registry.ts`, `api.ts`                                                                                                                                      | Plugin activation, the construction of every part, command ids and labels, the context submenu, the generated palette stylesheet and the public `IHighlightRegistry`                                                                                                                                                  | Document model, Editing, Editing UI, Export, Listing, Panel, Public API, Rendering, Selection and capture, Shared utilities, core |
+
+The core owns the markdown decisions, `src/dom` maps rendered text, and
+only the lab layer and the entry points import JupyterLab. The same check
+covers the other source directories.
+
+<!-- modules src/core -->
+
+| Area            | Modules                                                                                                                                                                                                                                                                                   | Role                                                                                                                                                                                                                         | Imports from                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Foundations     | `model.ts`, `syntax.ts`, `range.ts`, `unicode.ts`, `list.ts`, `charclass.ts`, `charmap.ts`, `tree.ts`, `treeindex.ts`, `mask.ts`, `myers.ts`, `diff.ts`, `contrast.ts`, `scopes.ts`, `emphasis.ts`, `fences.ts`, `codespans.ts`, `frontmatter.ts`, `htmltext.ts`                          | Node and result types, the syntax of highlights and labels, ranges, character classes, tree walking, code span and fence scanning, the CommonMark emphasis algorithm, and the diff that turns two sources into minimal edits | none                                                                 |
+| Source analysis | `analyze.ts`, `scan.ts`, `math.ts`, `noteindex.ts`, `notes.ts`, `excerpt.ts`, `visible.ts`, `visibletext.ts`                                                                                                                                                                              | Parses a source, finds highlights, notes, visible tokens and math, and resolves what each visible character stands for                                                                                                       | Foundations                                                          |
+| Limits          | `cost.ts`, `safe.ts`                                                                                                                                                                                                                                                                      | The size cap and the cost model that decide whether a source is analyzed at all, and `tryAnalyze`                                                                                                                            | Foundations, Source analysis                                         |
+| Verification    | `signature.ts`, `flanking.ts`, `blocks.ts`                                                                                                                                                                                                                                                | Structure signature without highlight syntax, emphasis delimiter pairing under every parser reading, and the changed block pairs of two documents                                                                            | Foundations                                                          |
+| Planning        | `plan/batch.ts`, `plan/compound.ts`, `plan/definitions.ts`, `plan/edits.ts`, `plan/highlight.ts`, `plan/mapping.ts`, `plan/mathguard.ts`, `plan/note.ts`, `plan/pieces.ts`, `plan/place.ts`, `plan/placement.ts`, `plan/recolor.ts`, `plan/remove.ts`, `plan/result.ts`, `plan/verify.ts` | Pure plans for highlight, remove, recolor and note, with marker placement and the verification that accepts or refuses them                                                                                                  | Foundations, Limits, Source analysis, Verification                   |
+| Output          | `transform.ts`, `export.ts`, `align.ts`, `palette.ts`                                                                                                                                                                                                                                     | The rendering hook that turns markers into `<mark>` tags, the study sheet, the alignment of rendered characters with visible tokens and the palette sanitizer                                                                | Foundations, Source analysis                                         |
+| Public surface  | `index.ts`                                                                                                                                                                                                                                                                                | The barrel that the other directories import                                                                                                                                                                                 | Foundations, Limits, Output, Planning, Source analysis, Verification |
+
+<!-- modules src/dom -->
+
+| Area              | Modules            | Role                                                                      | Imports from        |
+| ----------------- | ------------------ | ------------------------------------------------------------------------- | ------------------- |
+| Rendered text     | `text.ts`          | Reads the characters a rendered host shows, opaque elements included      | core                |
+| Selection mapping | `selection-map.ts` | Aligns a DOM selection with an analysis and returns visible token indices | Rendered text, core |
+
+<!-- modules src -->
+
+| Area       | Modules         | Role                                                                        | Imports from    |
+| ---------- | --------------- | --------------------------------------------------------------------------- | --------------- |
+| Entry      | `index.ts`      | The list of plugins that JupyterLab loads                                   | Public API, lab |
+| Public API | `tokens.ts`     | The `IHighlightRegistry` token and the public types                         | core            |
+| Test setup | `test-setup.ts` | Vitest setup file for the jsdom project, which adds the missing `DragEvent` | none            |
 
 ### Two adapter paths
 
@@ -147,21 +206,44 @@ A selection capture, a popover and a panel row all carry the source text
 they were created from, which is the snapshot. Editing code never re-plans
 against whatever the document says now. The popover and the inline editor of
 the panel plan their edits on the snapshot they were opened on, and
-`HighlightActions` applies the result only when the live text of the source
-still equals it. Runs are queued per document, so two quick commands such
-as a double `Alt H` are processed one after the other, and the second one is
-planned on the text the first produced or, if it was captured earlier,
-refused as stale. A multi cell action plans every step first and applies all
-of them or none, in one transaction. A stale refusal tells the user to
-select again and leaves the document alone.
+`EditPipeline` in `pipeline.ts` applies the result only when the live text
+of the source still equals it, which `isCurrent` in `steps.ts` decides.
+`HighlightActions` only turns a user intent into steps. Runs are queued per
+document, so two quick commands such as a double `Alt H` are processed one
+after the other, and the second one is planned on the text the first
+produced or, if it was captured earlier, refused as stale. A multi cell
+action plans every step first, and only then commits them in one
+transaction (`commit.ts`). A stale refusal tells the user to select again
+and leaves the document alone.
+
+A note editor outlives its snapshot, so its save goes through `resolveLive`
+in `note-save.ts`. When the source changed, the highlight is looked up again
+by ordinal and accepted only while it and every highlight before it still
+have the same text, so a repeated text never makes a save land on a
+neighbour, and otherwise the save is refused with a notice.
+
+Commit atomicity has one limit. `commitPlanned` writes every source inside
+`adapter.transact`, and when a later `source.apply` of a multi cell commit
+throws, the sources already written are put back to their captured text on a
+best effort basis before the error is reported. If that restore itself
+fails, the failure is logged and the cells stay as written, so the guarantee
+is all or none only while the shared model accepts the restoring edit.
 
 ### Safety nets in the lab layer
 
-- Before applying a plan the touched blocks are rendered with JupyterLab's
-  actual `IMarkdownParser`, with and without the change, and compared with
-  marks stripped (`render-guard.ts`). marked deviates from CommonMark in a
-  few corner cases, so this check makes the guarantee hold for the parser
-  the user really has.
+- Before applying a plan the edit is rendered with JupyterLab's actual
+  `IMarkdownParser`, with and without the change, and compared with marks
+  stripped (`render-guard.ts`). marked deviates from CommonMark in a few
+  corner cases, so this check makes the guarantee hold for the parser the
+  user really has. When both versions are at most 20,000 characters
+  (`WHOLE_DOCUMENT_LIMIT`) the whole documents are compared, because marked
+  resolves some constructs from context such as a later link definition.
+  Above that, each changed block is rendered with its neighbours and the
+  link definitions of the document, and the edit is refused when more than
+  32 blocks changed (`MAX_WINDOWED_BLOCKS`), when the definitions differ, or
+  when the block count differs. Without a markdown parser the verdict is
+  `unchecked` and the edit proceeds, since the core already proves
+  equivalence for CommonMark, and a parser that throws refuses the edit.
 - The snapshot of the selection must still match the document when the
   command runs, otherwise the action is refused as stale.
 - Locked cells, read only documents and sources over the analysis cap are
@@ -177,6 +259,19 @@ select again and leaves the document alone.
   highlight, and an edit made after a longer pause is undone on its own.
   Color and note chosen in the popover are applied together, so they are
   never split across two undo steps.
+
+### Shared state and who owns it
+
+The analysis cache is injected. `createLive` in `extension-parts.ts` builds
+one `AnalysisCache` (`analysis.ts`) inside `RenderedHosts`, the renderer,
+the segment capture, the panel listing and the pipeline all read it through
+`hosts.analyses`, and `activate`'s disposal clears it. It is bounded by
+entry count and by total source length, and it remembers a small set of
+texts that failed to analyze so that a hostile source is not parsed again
+on every render. The one module singleton is `floatingLayer` in
+`floating-layer.ts`, a counter of open editors that the tooltip reads to
+stay hidden while a popover is open, which is why it is a plain import of
+`tooltip.ts` and `popover-flow.ts` and not a constructor argument.
 
 ### Export
 

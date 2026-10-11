@@ -1,60 +1,47 @@
 # Progress notes
 
-Working notes to resume development. Delete this file before the first
-release.
+Working notes to resume development. Delete this file before the first release.
 
-Last updated 2026-10-10 after the fourth fix pass, which followed a third review. A fifth review has not been run.
+Last updated 2026-10-11 after the fifth fix pass, which closed the fourth review round. Four review rounds are done and every finding of them has been fixed in the working tree, which is still uncommitted. Nothing is pushed or published.
 
 ## Where things stand
 
-| Area                                                                 | State                                                                                                                                                                                                                                                                    |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Scaffold, design docs, pure core, DOM mapping                        | Done, committed, fully tested                                                                                                                                                                                                                                            |
-| Lab layer (`src/lab`), settings schema, stylesheet, plugin wiring    | Done, committed                                                                                                                                                                                                                                                          |
-| Galata e2e suite (screenshot specs gated by `CAPTURE_SCREENSHOTS=1`) | Extended in the third and fourth passes (discard and replace prompts, locked cell, trailing spaces, emoji notes, autolinks, code spans, a deeply nested list, Alt N on a noted highlight), not run since, so run it on 4.6.4 and 4.0.13                                  |
-| Wheel and sdist                                                      | Built with `pnpm build:prod` then `uv build`; installs and lists OK on JupyterLab 4.0.0 (Python 3.9) and 4.6.4 (Python 3.13)                                                                                                                                             |
-| README, CONTRIBUTING, RELEASE, CHANGELOG, CI, pre-commit             | Rewritten for pnpm and uv, never run in CI. Python tools and the build backends are pinned in `.github/requirements`, and the release workflow publishes npm before PyPI and fails early on the `OWNER` placeholder                                                      |
-| Review                                                               | Three review rounds found defects, and the fourth fix pass (core limits, lab engine, lab UI, docs and tooling) is finished in the working tree but uncommitted. The unit suite passes, the browser specs added in this pass were only type checked and linted, never run |
+| Area                                                           | State                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pure core, DOM mapping, lab layer, settings schema, stylesheet | Done and unit tested. The cost model in `src/core/cost.ts` bounds analysis time, and `src/core/__tests__/cost.spec.ts` times every adversarial generator                                                                                          |
+| Unit suite                                                     | `pnpm exec vitest run --coverage` passes with 69 files and 1013 tests. The wall clock specs `cost.spec.ts`, `cost-acceptance.spec.ts` and `batch.spec.ts` are skipped under coverage and run in their own CI step                                 |
+| Coverage                                                       | Lines 92.9, branches 90.4, functions 91.8 overall. `src/lab` measures 88.7 lines, 86.6 branches and 88.1 functions against floors of 85, 83 and 85, and each lab file except the browser only wiring must keep 60 percent of lines and functions  |
+| Galata suite                                                   | Extended again with `tests/panel-identity.spec.ts` and a visible menu assertion in the screenshot spec. Only type checked and linted, never run, so run it on JupyterLab 4.6.4 and 4.0.13                                                         |
+| Documentation                                                  | `docs/architecture.md` tables are checked against the source tree and the real import graph by `node scripts/check-architecture.mjs`                                                                                                              |
+| CI and release                                                 | Python tools are pinned with hashes (`.github/requirements/*.in` compiled to `*.txt`) and installed with `--require-hashes`. The release metadata check is exact (`.github/scripts/check-metadata.mjs`). None of it has run in GitHub Actions yet |
 
 ## Open items for the next session
 
-- Run the Galata suite on both JupyterLab legs and fix what the new specs in `ui-tests/tests/robustness.spec.ts` find, since the autolink and deep nesting specs encode expectations that were never observed in a browser.
-- `src/core/__tests__/hardening.spec.ts` overflows the stack under `vitest run --coverage` because coverage instrumentation deepens frames, so `pnpm test` fails in that one test until its depth is lowered or the test avoids coverage.
+- Run the Galata suite on both JupyterLab legs and fix what the new specs find, since several of them encode expectations that were never observed in a browser, such as the refusal or save outcome after a highlight is inserted above an open panel editor.
+- Run the workflows once on a branch to prove the hashed installs and the timing step work on the runners.
+- A multi cell commit that fails midway is restored on a best effort basis only, which is documented in the architecture notes. Decide whether that is acceptable or whether the adapters need a true transactional rollback.
+- `src/core/blocks.ts` exports `changedBlocks`, which nothing imports and no spec covers, so delete it or use it.
 
 ## Verified commands
 
 ```bash
-pnpm test                                   # unit and property tests
+pnpm exec vitest run --coverage             # unit and property tests, thresholds
+pnpm exec vitest run --project core src/core/__tests__/cost.spec.ts   # timing budgets
 pnpm typecheck && pnpm exec eslint .        # typecheck covers ui-tests too
+node scripts/check-architecture.mjs         # architecture doc against the code
+node .github/scripts/check-metadata.mjs     # needs EXPECTED, used by the release workflow
 pnpm build:prod && uv build                 # wheel and sdist into dist/
 cd ui-tests && pnpm test                    # needs .venv/bin on PATH
 ```
 
-## Lint standards
-
-Functions are capped at 20 lines, type assertions and non null assertions are
-errors, and the rules also cover `ui-tests` (the pre-commit hook included).
-An import order rule was skipped because eslint core only sorts members and
-would need `eslint-plugin-import` for grouping. `pnpm exec eslint .` is clean,
-including the `jupyter/no-schema-enum` rule, since the palette pattern is a
-`oneOf` list. `noUncheckedIndexedAccess` was
-tried and dropped because it adds about 190 guards to property tested core
-algorithms for little gain, and the reason is now recorded in CONTRIBUTING.
-Source files over 250 lines raise a `max-lines` warning, and `src/lab/extension.ts` was the only file above it when this was written.
-
 ## Compatibility notes
 
-- Galata 5.6 is needed for JupyterLab 4.6 and 5.0.x for 4.0, and both legs
-  now install from a lockfile (`ui-tests/galata-legacy` for 4.0). Notebook
-  opening in `ui-tests/tests/fixtures.ts` uses `docmanager:open` so both work.
+- Galata 5.6 is needed for JupyterLab 4.6 and 5.0.x for 4.0, and both legs install from a lockfile (`ui-tests/galata-legacy` for 4.0).
 - 4.1 to 4.5 are untested and covered only by the same code paths.
-- Option based shortcuts (`Alt H` and friends) may not fire on macOS, where
-  Option types special characters.
+- Option based shortcuts (`Alt H` and friends) may not fire on macOS, where Option types special characters.
 
 ## Owner decisions still open
 
-- `OWNER` placeholders in `package.json`, README, CHANGELOG, CONTRIBUTING and
-  `.copier-answers.yml`.
-- GitHub environments `pypi` and `npm` and the `NPM_TOKEN` secret.
+- `OWNER` placeholders in `package.json`, README, CHANGELOG, CONTRIBUTING and `.copier-answers.yml`.
+- GitHub environments `pypi` and `npm` with required reviewers, and the `NPM_TOKEN` secret or its migration to trusted publishing.
 - Whether to list 4.1 to 4.5 in the CI matrix.
-- Nothing is pushed or published.
