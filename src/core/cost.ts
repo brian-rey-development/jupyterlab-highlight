@@ -3,7 +3,8 @@
  * container or a setext heading splice the whole event list, a closing
  * bracket without an opener rescans everything before it, a paragraph with
  * thousands of lazy lines rescans itself, and an unclosed `<?` or `*` is
- * retried against everything that follows. The cost of each is roughly
+ * retried against everything that follows, and so is a bracket opener that
+ * never closes. The cost of each is roughly
  * (how many) x (how long the document is), so it is bounded before
  * parsing with counters per blank line separated run and per document, plus
  * one budget for the constructs that splice. Fences are deliberately not
@@ -22,6 +23,8 @@ export const LIMITS = {
   runTicks: 8_000,
   docTicks: 12_000,
   docClosers: 3_000,
+  runBracketSpan: 8_000,
+  runStrayWork: 10_000_000,
   spliceWork: 120_000_000
 } as const;
 
@@ -34,6 +37,11 @@ interface ICounts {
   tags: number;
   ticks: number;
   closers: number;
+  chars: number;
+  depth: number;
+  openFrom: number;
+  span: number;
+  strayWork: number;
 }
 
 type Counter = keyof ICounts;
@@ -51,6 +59,8 @@ const QUOTE = '>';
 const TICK = '`';
 const ANGLE = '<';
 const CLOSER = ']';
+const OPENER = '[';
+const ESCAPE = '\\';
 const ORDINAL = /\d/g;
 
 const RUN_CAPS: Caps = [
@@ -58,7 +68,9 @@ const RUN_CAPS: Caps = [
   ['emphasis', LIMITS.runEmphasis],
   ['declarations', LIMITS.runDeclarations],
   ['tags', LIMITS.runTags],
-  ['ticks', LIMITS.runTicks]
+  ['ticks', LIMITS.runTicks],
+  ['span', LIMITS.runBracketSpan],
+  ['strayWork', LIMITS.runStrayWork]
 ];
 
 const DOC_CAPS: Caps = [
@@ -76,7 +88,12 @@ function emptyCounts(): ICounts {
     declarations: 0,
     tags: 0,
     ticks: 0,
-    closers: 0
+    closers: 0,
+    chars: 0,
+    depth: 0,
+    openFrom: 0,
+    span: 0,
+    strayWork: 0
   };
 }
 
@@ -89,20 +106,41 @@ function tallyAngle(line: string, at: number, counts: ICounts): void {
   }
 }
 
+function tallyBracket(char: string, offset: number, counts: ICounts): void {
+  if (char === OPENER) {
+    counts.openFrom = counts.depth === 0 ? offset : counts.openFrom;
+    counts.depth += 1;
+  } else if (counts.depth > 0) {
+    counts.depth -= 1;
+  } else {
+    counts.strayWork += offset;
+  }
+}
+
+function tallyChar(line: string, at: number, base: number, c: ICounts): void {
+  const char = line[at];
+  if (EMPHASIS.has(char)) {
+    c.emphasis += 1;
+  } else if (char === ANGLE) {
+    tallyAngle(line, at, c);
+  } else if (char === TICK) {
+    c.ticks += 1;
+  } else if (char === CLOSER) {
+    c.closers += 1;
+  }
+  if ((char === OPENER || char === CLOSER) && line[at - 1] !== ESCAPE) {
+    tallyBracket(char, base + at, c);
+  }
+}
+
 function tally(line: string, counts: ICounts): void {
   const labelled = LABEL_HEAD.test(line);
+  const base = counts.chars;
   for (let at = 0; at < line.length; at += 1) {
-    const char = line[at];
-    if (EMPHASIS.has(char)) {
-      counts.emphasis += 1;
-    } else if (char === ANGLE) {
-      tallyAngle(line, at, counts);
-    } else if (char === TICK) {
-      counts.ticks += 1;
-    } else if (char === CLOSER) {
-      counts.closers += 1;
-    }
+    tallyChar(line, at, base, counts);
   }
+  counts.chars += line.length + 1;
+  counts.span = counts.depth > 0 ? counts.chars - counts.openFrom : 0;
   counts.closers -= labelled ? 1 : 0;
 }
 
