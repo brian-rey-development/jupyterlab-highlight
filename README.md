@@ -1,6 +1,6 @@
 # jupyterlab-highlight
 
-[![Build](https://github.com/OWNER/jupyterlab-highlight/actions/workflows/build.yml/badge.svg)](https://github.com/OWNER/jupyterlab-highlight/actions/workflows/build.yml)
+[![Build](https://github.com/brian-rey-development/jupyterlab-highlight/actions/workflows/build.yml/badge.svg)](https://github.com/brian-rey-development/jupyterlab-highlight/actions/workflows/build.yml)
 [![PyPI](https://img.shields.io/pypi/v/jupyterlab_highlight.svg)](https://pypi.org/project/jupyterlab_highlight/)
 [![npm](https://img.shields.io/npm/v/jupyterlab-highlight.svg)](https://www.npmjs.com/package/jupyterlab-highlight)
 
@@ -46,16 +46,16 @@ Right click a selection in a rendered markdown file or markdown cell and open th
 
 ### Keyboard shortcuts
 
-| Shortcut      | Command                   | Where                                      |
-| ------------- | ------------------------- | ------------------------------------------ |
-| `Alt H`       | Highlight the selection   | Markdown preview, notebook in command mode |
-| `Alt N`       | Add or edit a note        | Markdown preview, notebook in command mode |
-| `Alt Shift H` | Remove the highlight      | Markdown preview, notebook in command mode |
-| `Alt Shift N` | Show the Highlights panel | Markdown preview, notebook in command mode |
+| Windows and Linux | macOS          | Command                   | Where                                      |
+| ----------------- | -------------- | ------------------------- | ------------------------------------------ |
+| `Alt H`           | `Ctrl H`       | Highlight the selection   | Markdown preview, notebook in command mode |
+| `Alt N`           | `Ctrl N`       | Add or edit a note        | Markdown preview, notebook in command mode |
+| `Alt Shift H`     | `Ctrl Shift H` | Remove the highlight      | Markdown preview, notebook in command mode |
+| `Alt Shift N`     | `Ctrl Shift N` | Show the Highlights panel | Markdown preview, notebook in command mode |
 
-`Alt H` applies the default color from the settings, whereas `Alt N` on a selection that touches exactly one highlight edits the note of that highlight, even when only some of its words are selected, and `Alt N` on a selection without a highlight opens the note popover with the color swatches, so one keystroke picks the color and writes the note together. Nothing is written until Save, the chosen color is held back until then, and the color and the note reach the document as one undo step. Saving with an empty note creates a plain highlight without a footnote. `Alt Shift N` and the command Show Highlights Panel only show the panel and never hide it, so close the panel from its sidebar tab. The command id is still `jupyterlab-highlight:toggle-panel`, so existing key bindings keep working. Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight. When the draft differs from what is stored, `Escape` and the Cancel button first ask Discard your changes with the buttons Keep editing and Discard, and pressing `Escape` a second time answers Keep editing, so a draft is only lost by an explicit choice. Clicking elsewhere on the page never discards a draft and never pulls focus away from where you clicked, and while a save is running the buttons, the color swatches and the note field are locked and a Saving status is announced, so that a double click cannot write twice and nothing typed is lost. If the document changed under an open editor, the save is applied to the same highlight when it still has the same text, and is otherwise refused with a notice that stays until you edit the draft.
+`Alt H` (`Ctrl H` on macOS) applies the default color from the settings, whereas `Alt N` on a selection that touches exactly one highlight edits the note of that highlight, even when only some of its words are selected, and `Alt N` on a selection without a highlight opens the note popover with the color swatches, so one keystroke picks the color and writes the note together. Nothing is written until Save, the chosen color is held back until then, and the color and the note reach the document as one undo step. Saving with an empty note creates a plain highlight without a footnote. `Alt Shift N` and the command Show Highlights Panel only show the panel and never hide it, so close the panel from its sidebar tab. The command id is still `jupyterlab-highlight:toggle-panel`, so existing key bindings keep working. Shortcuts can be changed under Settings, Advanced Settings Editor, Keyboard Shortcuts. Inside the note popover, `Ctrl Enter` (`Cmd Enter` on macOS) saves and `Escape` closes it and returns focus to the highlight. When the draft differs from what is stored, `Escape` and the Cancel button first ask Discard your changes with the buttons Keep editing and Discard, and pressing `Escape` a second time answers Keep editing, so a draft is only lost by an explicit choice. Clicking elsewhere on the page never discards a draft and never pulls focus away from where you clicked, and while a save is running the buttons, the color swatches and the note field are locked and a Saving status is announced, so that a double click cannot write twice and nothing typed is lost. If the document changed under an open editor, the save is applied to the same highlight when it still has the same text, and is otherwise refused with a notice that stays until you edit the draft.
 
-On macOS, Option combined with a letter types a special character in some keyboard layouts, so if `Alt H` does nothing on your machine, rebind the commands to a combination that your layout leaves alone.
+On macOS the same commands use `Ctrl` instead of `Alt`, because Option combined with a letter types a special character in many keyboard layouts, and `Ctrl` with these letters is left free by JupyterLab and the browsers.
 
 The whole workflow also works without a mouse. Enable caret browsing in the browser (F7 in Chrome and Firefox), move the caret with the arrow keys while holding Shift to select text in the rendered markdown, press `Alt H` to highlight it, and press `Alt N` to write a note. Every highlight is a focusable element, so `Tab` reaches it, `Enter` or `Space` opens its note editor and its note appears as a tooltip while it has keyboard focus. A highlight that contains a link is announced as a group instead of a button, and clicking the link follows it without opening the editor.
 
@@ -131,12 +131,12 @@ Add `jupyterlab-highlight` to the `dependencies` of your extension so that TypeS
 
 ## Compatibility
 
-| JupyterLab | Status                                                            |
-| ---------- | ----------------------------------------------------------------- |
-| 4.0        | Lowest supported, exercised in CI with 4.0.13 and Python 3.9      |
-| 4.1 to 4.5 | Supported through the same code paths, not run separately in CI   |
-| 4.6        | Latest supported, exercised in CI with 4.6.4 and Python 3.13      |
-| 3.x        | Not supported, the extension is a prebuilt JupyterLab 4 extension |
+| JupyterLab | Status                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------- |
+| 4.0        | Lowest supported, exercised in CI with 4.0.13 and Python 3.9                             |
+| 4.1 to 4.5 | Exercised in CI with 4.1.8, 4.2.7, 4.3.8, 4.4.10 and 4.5.11 on Python 3.13               |
+| 4.6        | Latest supported, exercised in CI with 4.6.4 and Python 3.13 on Linux, macOS and Windows |
+| 3.x        | Not supported, the extension is a prebuilt JupyterLab 4 extension                        |
 
 Python 3.9 to 3.14 are declared in the package metadata. JupyterLab 4.0 renders markdown with marked 4 and 4.6 with marked 17, and the extension is tested against both parsers.
 
@@ -159,7 +159,7 @@ Node.js is not needed, because the package ships the compiled extension. To unin
 The JavaScript side uses [pnpm](https://pnpm.io) and the Python side uses [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/OWNER/jupyterlab-highlight.git
+git clone https://github.com/brian-rey-development/jupyterlab-highlight.git
 cd jupyterlab-highlight
 pnpm install
 uv venv

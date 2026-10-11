@@ -9,7 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 - Highlight selected text in rendered markdown files and notebook markdown cells, stored as `==text==` and `==name:text==` in the source.
 - Highlights that cross bold, italics, inline code, links, list items, headings, blockquotes and table cells, with every edit verified before it is applied and refused with a message when it could change the surrounding markdown.
 - Notes stored as standard markdown footnotes, with orphaned references and definitions kept visible and reported.
-- Context submenu, commands, command palette entries and the shortcuts `Alt H`, `Alt N`, `Alt Shift H` and `Alt Shift N`.
+- Context submenu, commands, command palette entries and the shortcuts `Alt H`, `Alt N`, `Alt Shift H` and `Alt Shift N`, which are `Ctrl H`, `Ctrl N`, `Ctrl Shift H` and `Ctrl Shift N` on macOS.
 - Note tooltip and note popover, rendered through the sanitizing markdown renderer of JupyterLab.
 - Highlights panel in the sidebar with color filters, jump to highlight, inline note editing and export of a study sheet to the clipboard or to a markdown file. The command Show Highlights Panel only shows the panel and never hides it, and keeps the command id `jupyterlab-highlight:toggle-panel`.
 - Settings for the palette, default color, note label prefix, saving after edits, removal confirmation, context menu and tooltip delay.
@@ -47,4 +47,4 @@ All notable changes to this project are documented in this file. The format foll
 - Deleting a note removes every copy of a duplicated footnote definition.
 - Selections in raw HTML are refused with a message that says to edit the source.
 
-[Unreleased]: https://github.com/OWNER/jupyterlab-highlight/commits/main
+[Unreleased]: https://github.com/brian-rey-development/jupyterlab-highlight/commits/main
