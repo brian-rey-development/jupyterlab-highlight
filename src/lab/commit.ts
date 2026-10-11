@@ -1,3 +1,4 @@
+import type { IEdit } from '../core';
 import { EXTENSION_ID } from './constants';
 import type { Problem } from './messages';
 import { refusalOf } from './refusal';
@@ -25,19 +26,50 @@ function rollback(planned: readonly IPlanned[]): void {
   });
 }
 
+function inBounds(edits: readonly IEdit[], length: number): boolean {
+  let floor = 0;
+  return edits.every(({ start, end }) => {
+    const valid = start >= floor && end >= start && end <= length;
+    floor = end;
+    return valid;
+  });
+}
+
+function validate(planned: readonly IPlanned[]): void {
+  const invalid = planned.some(({ segment, result }) => {
+    const length = segment.source.text().length;
+    return !inBounds(shifted(result.edits, segment.offset), length);
+  });
+  if (invalid) {
+    throw new Error(`${EXTENSION_ID}: a planned edit does not fit its cell.`);
+  }
+}
+
 function write(adapter: IDocumentAdapter, planned: readonly IPlanned[]): void {
-  adapter.transact(() =>
-    planned.forEach(({ segment, result }) =>
-      segment.source.apply(shifted(result.edits, segment.offset))
-    )
-  );
+  const failures: unknown[] = [];
+  adapter.transact(() => {
+    try {
+      planned.forEach(({ segment, result }) =>
+        segment.source.apply(shifted(result.edits, segment.offset))
+      );
+    } catch (error) {
+      rollback(planned);
+      failures.push(error);
+    }
+  });
+  if (failures.length > 0) {
+    throw failures[0];
+  }
 }
 
 /**
- * Applies every planned edit in one transaction. When a source throws
- * midway, the sources already written are put back to their captured text
- * before the error propagates, so a multi cell edit does not stay half
- * done. Returns the reason to refuse, or null once everything is written.
+ * Applies every planned edit as one unit. Every edit is checked against its
+ * cell before anything is written, and the writes share one adapter
+ * transaction, so the shared model records a single undoable change. Should
+ * a write still throw, the restore of every touched cell runs inside that
+ * same transaction, the cells end byte identical to how they began, and the
+ * original error propagates. Returns the reason to refuse, or null once
+ * everything is written.
  */
 export function commitPlanned(
   adapter: IDocumentAdapter,
@@ -48,11 +80,7 @@ export function commitPlanned(
   if (refusal || !planned.every(p => isCurrent(p.segment))) {
     return refusal ?? 'stale';
   }
-  try {
-    write(adapter, planned);
-  } catch (error) {
-    rollback(planned);
-    throw error;
-  }
+  validate(planned);
+  write(adapter, planned);
   return null;
 }

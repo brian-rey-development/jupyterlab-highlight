@@ -222,12 +222,15 @@ by ordinal and accepted only while it and every highlight before it still
 have the same text, so a repeated text never makes a save land on a
 neighbour, and otherwise the save is refused with a notice.
 
-Commit atomicity has one limit. `commitPlanned` writes every source inside
-`adapter.transact`, and when a later `source.apply` of a multi cell commit
-throws, the sources already written are put back to their captured text on a
-best effort basis before the error is reported. If that restore itself
-fails, the failure is logged and the cells stay as written, so the guarantee
-is all or none only while the shared model accepts the restoring edit.
+A multi cell commit is all or nothing. `commitPlanned` first checks that
+every planned edit fits inside its cell, so a malformed plan is refused
+before any cell is touched. It then writes every source inside one
+`adapter.transact`, which on a notebook is a single transaction of the shared
+model and therefore one undo step. If a write still throws, every touched
+cell is put back to its captured text inside that same transaction, so the
+sources end byte identical to how they began, the original error is reported
+through the usual failure notification, and no change event is emitted. Only
+a restore that itself throws is logged and leaves that cell as written.
 
 ### Safety nets in the lab layer
 

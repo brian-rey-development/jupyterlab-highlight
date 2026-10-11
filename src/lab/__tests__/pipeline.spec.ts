@@ -25,13 +25,14 @@ const trans = nullTranslator.load('jupyterlab_highlight');
 const hosts = new RenderedHosts(() => undefined);
 
 function create() {
+  const emit = vi.fn();
   const actions = new HighlightActions({
     rendermime: { markdownParser: null },
     trans,
     settings: () => DEFAULT_SETTINGS,
-    emit: vi.fn()
+    emit
   });
-  return { actions };
+  return { actions, emit };
 }
 
 function selecting(source: IFakeSource, phrase: string): ISegment {
@@ -322,6 +323,67 @@ describe('multi cell commits', () => {
       'The edit could not be applied.',
       expect.anything()
     );
+  });
+
+  it('leaves three cells untouched when the second fails', async () => {
+    const cells = ['alpha', 'beta', 'gamma'].map((t, i) =>
+      fakeSource(t, i, true)
+    );
+    const real = cells[1].apply;
+    cells[1].apply = edits => {
+      real(edits);
+      throw new Error('cell disposed after writing');
+    };
+    const adapter = fakeAdapter(cells, { isNotebook: true });
+    const { actions, emit } = create();
+    const done = await actions.highlight(
+      captureOf(
+        adapter,
+        cells.map((c, i) => selecting(c, ['alpha', 'beta', 'gamma'][i]))
+      ),
+      'green'
+    );
+    expect(done).toBe(false);
+    expect(cells.map(c => c.value)).toEqual(['alpha', 'beta', 'gamma']);
+    expect(cells[2].applied).toHaveLength(0);
+    expect(emit).not.toHaveBeenCalled();
+    expect(mocks.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes three cells inside one transaction', async () => {
+    const cells = ['alpha', 'beta', 'gamma'].map((t, i) =>
+      fakeSource(t, i, true)
+    );
+    const adapter = fakeAdapter(cells, { isNotebook: true });
+    const transact = vi.spyOn(adapter, 'transact');
+    const { actions, emit } = create();
+    const done = await actions.highlight(
+      captureOf(
+        adapter,
+        cells.map((c, i) => selecting(c, ['alpha', 'beta', 'gamma'][i]))
+      ),
+      'green'
+    );
+    expect(done).toBe(true);
+    expect(transact).toHaveBeenCalledTimes(1);
+    expect(cells.map(c => c.applied.length)).toEqual([1, 1, 1]);
+    expect(emit).toHaveBeenCalled();
+  });
+
+  it('refuses an edit that does not fit its cell before writing', async () => {
+    const first = fakeSource('alpha', 0, true);
+    const second = fakeSource('beta', 1, true);
+    const segment = selecting(second, 'beta');
+    const adapter = fakeAdapter([first, second], { isNotebook: true });
+    const { actions } = create();
+    const captured = captureOf(adapter, [selecting(first, 'alpha'), segment]);
+    Object.defineProperty(segment, 'offset', { value: 1000 });
+    const done = await actions.highlight(captured, 'green');
+    expect(done).toBe(false);
+    expect(first.applied).toHaveLength(0);
+    expect(first.value).toBe('alpha');
+    expect(second.value).toBe('beta');
+    expect(logged).toHaveBeenCalled();
   });
 
   it('keeps the queue usable after a failed commit', async () => {
