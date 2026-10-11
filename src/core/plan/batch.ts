@@ -6,6 +6,7 @@ import { editMapper, IEditMapper } from './mapping';
 import { firstHolding, IChosen } from './blockcheck';
 import { candidatePlacements } from './placement';
 import type { IPiece } from './pieces';
+import { MAX_ANALYZE_LENGTH } from '../safe';
 import {
   addedChange,
   distinctNotes,
@@ -147,9 +148,20 @@ function settle(
   return more ? settle(base, options, indices, levels) : indices[0];
 }
 
+export interface IBatchRefusal {
+  readonly reason: 'too-large';
+}
+
 export interface IBatchFailure {
   /** Index of the piece whose every candidate placement was refused. */
   readonly piece: number;
+}
+
+function projectedLength(picked: IPicked): number {
+  const growth = picked.options
+    .flatMap(list => list[0].edits)
+    .reduce((sum, e) => sum + e.text.length - (e.end - e.start), 0);
+  return picked.base.source.length + growth;
 }
 
 function finish(
@@ -181,6 +193,12 @@ function settleAll(picked: IPicked): ISettled {
   return { picked, levels, failed };
 }
 
+function verifiedBatch(picked: IPicked, levels: readonly number[]) {
+  const chosen = picked.options.map((list, i) => list[levels[i]]);
+  const { verified, mapper } = verifyChosen(picked.base, chosen);
+  return verified.ok ? finish(chosen, verified, mapper) : null;
+}
+
 /**
  * Place every piece with a handful of verifications instead of one per
  * piece, which is quadratic in the number of blocks. Each piece takes the
@@ -192,16 +210,17 @@ export function placeInOneStep(
   pieces: readonly IPiece[],
   color: string,
   options: IPlanOptions
-): IBatch | IBatchFailure | null {
+): IBatch | IBatchFailure | IBatchRefusal | null {
   const picked = choose(analysis, pieces, color, options);
   if (!picked) {
     return null;
+  }
+  if (projectedLength(picked) > MAX_ANALYZE_LENGTH) {
+    return { reason: 'too-large' };
   }
   const { levels, failed } = settleAll(picked);
   if (failed !== null) {
     return { piece: failed };
   }
-  const chosen = picked.options.map((list, i) => list[levels[i]]);
-  const { verified, mapper } = verifyChosen(picked.base, chosen);
-  return verified.ok ? finish(chosen, verified, mapper) : null;
+  return verifiedBatch(picked, levels);
 }

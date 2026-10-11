@@ -81,6 +81,9 @@ function placeAll(
   if (!batch) {
     return placeOneByOne(analysis, pieces, color, options);
   }
+  if ('reason' in batch) {
+    return refused(batch.reason);
+  }
   if ('piece' in batch) {
     return refuseOrRetry(analysis, pieces, batch.piece, color, options);
   }

@@ -58,7 +58,7 @@
         "stylelint": "pnpm stylelint:check --fix",
         "stylelint:check": "stylelint --cache \"style/**/*.css\"",
         "test": "vitest run --coverage && pnpm test:timing",
-        "test:timing": "vitest run --project core src/core/__tests__/cost.spec.ts src/core/__tests__/cost-acceptance.spec.ts src/core/__tests__/batch.spec.ts src/core/__tests__/math.spec.ts src/core/__tests__/hardening.spec.ts",
+        "test:timing": "vitest run --project core src/core/__tests__/cost.spec.ts src/core/__tests__/cost-acceptance.spec.ts src/core/__tests__/batch.spec.ts src/core/__tests__/math.spec.ts src/core/__tests__/hardening.spec.ts src/core/__tests__/plan-large.spec.ts",
         "watch": "run-p watch:src watch:labextension",
         "watch:src": "tsc -w --sourceMap",
         "watch:labextension": "jupyter-builder watch .",

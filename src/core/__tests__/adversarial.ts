@@ -106,7 +106,8 @@ export const UNITS: ReadonlyArray<readonly [string, string]> = [
   ['definitions and references', '[a]: b\n[a] '],
   ['nested brackets then closers', '[[[[[[[[[[]]]]]]]]]]'],
   ['nested footnote labels', '[^a [^b [^c '],
-  ['task checkboxes', '- [ ] a\n- [x] b\n']
+  ['task checkboxes', '- [ ] a\n- [x] b\n'],
+  ['autolink paragraphs', '<http://x.y>\n\n']
 ];
 
 export const GENERATORS: readonly IGenerator[] = UNITS.map(
