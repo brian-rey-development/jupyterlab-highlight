@@ -12,7 +12,8 @@ import {
   popoverField,
   pressInSelection,
   readDocument,
-  SURFACES
+  SURFACES,
+  SHORTCUT_MODIFIER
 } from './helpers';
 
 const EMOJI_NOTE = '✅ 😀';
@@ -21,7 +22,7 @@ const LONE_SURROGATE =
   /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const NOTED_PHRASE = 'deliberate process';
 const INNER_WORD = 'deliberate';
-const NOTE_SHORTCUT = 'Alt+n';
+const NOTE_SHORTCUT = `${SHORTCUT_MODIFIER}+n`;
 const AUTOLINK =
   'see http://a.com/?x=YWJj==&y=ZGVm== now\n\n==control== highlight\n';
 const CODE_HIGHLIGHT = '==regex `\\d+` here==\n';
@@ -39,7 +40,7 @@ async function expectResponsive(page: IJupyterLabPageFixture): Promise<void> {
 
 for (const surface of SURFACES) {
   test.describe(`note edits in a ${surface.name}`, () => {
-    test('Alt N inside a noted highlight edits its note', async ({
+    test('the note shortcut inside a noted highlight edits its note', async ({
       page,
       tmpPath
     }) => {
@@ -98,7 +99,12 @@ test.describe('markdown that must stay untouched or interactive', () => {
     tmpPath
   }) => {
     const path = await openMarkdownText(page, tmpPath, DEEP_LIST, 'x');
-    await pressInSelection(page, MARKDOWN_SURFACE, 'x', 'Alt+h');
+    await pressInSelection(
+      page,
+      MARKDOWN_SURFACE,
+      'x',
+      `${SHORTCUT_MODIFIER}+h`
+    );
     await expectResponsive(page);
     await expect(marks(page)).toHaveCount(0, { timeout: RESPONSIVE_MS });
     expect(await readDocument(page, path)).toBe(DEEP_LIST);

@@ -10,6 +10,7 @@ import {
   panel,
   popoverField,
   selectText,
+  SHORTCUT_MODIFIER,
   SURFACES,
   type ISurface
 } from './helpers';
@@ -26,35 +27,47 @@ async function selectWord(
 
 for (const surface of SURFACES) {
   test.describe(`shortcuts in a ${surface.name}`, () => {
-    test('Alt H highlights the selection', async ({ page, tmpPath }) => {
+    test('the modifier with H highlights the selection', async ({
+      page,
+      tmpPath
+    }) => {
       const path = await surface.open(page, tmpPath);
       await selectWord(page, surface);
-      await page.keyboard.press('Alt+h');
+      await page.keyboard.press(`${SHORTCUT_MODIFIER}+h`);
       await expect(marks(page)).toHaveCount(1);
       await expectDocumentMatching(page, path, /It is ==stateless==\./);
     });
 
-    test('Alt Shift H removes the highlight', async ({ page, tmpPath }) => {
+    test('the modifier with Shift H removes the highlight', async ({
+      page,
+      tmpPath
+    }) => {
       const path = await surface.open(page, tmpPath);
       await highlightText(page, surface, SELECTED_WORD);
       await expect(marks(page)).toHaveCount(1);
       await selectWord(page, surface);
-      await page.keyboard.press('Alt+Shift+H');
+      await page.keyboard.press(`${SHORTCUT_MODIFIER}+Shift+H`);
       await expect(marks(page)).toHaveCount(0);
       await expectDocument(page, path, SAMPLE);
     });
 
-    test('Alt N opens the note editor', async ({ page, tmpPath }) => {
+    test('the modifier with N opens the note editor', async ({
+      page,
+      tmpPath
+    }) => {
       await surface.open(page, tmpPath);
       await selectWord(page, surface);
-      await page.keyboard.press('Alt+n');
+      await page.keyboard.press(`${SHORTCUT_MODIFIER}+n`);
       await expect(popoverField(page)).toBeFocused();
     });
 
-    test('Alt Shift N shows the panel', async ({ page, tmpPath }) => {
+    test('the modifier with Shift N shows the panel', async ({
+      page,
+      tmpPath
+    }) => {
       await surface.open(page, tmpPath);
       await focusSurface(page, surface);
-      await page.keyboard.press('Alt+Shift+N');
+      await page.keyboard.press(`${SHORTCUT_MODIFIER}+Shift+N`);
       await expect(panel(page)).toBeVisible();
     });
   });

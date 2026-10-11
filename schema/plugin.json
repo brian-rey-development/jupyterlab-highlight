@@ -13,41 +13,49 @@
     {
       "command": "jupyterlab-highlight:highlight",
       "keys": ["Alt H"],
+      "macKeys": ["Ctrl H"],
       "selector": ".jp-MarkdownViewer"
     },
     {
       "command": "jupyterlab-highlight:highlight",
       "keys": ["Alt H"],
+      "macKeys": ["Ctrl H"],
       "selector": ".jp-Notebook.jp-mod-commandMode"
     },
     {
       "command": "jupyterlab-highlight:add-note",
       "keys": ["Alt N"],
+      "macKeys": ["Ctrl N"],
       "selector": ".jp-MarkdownViewer"
     },
     {
       "command": "jupyterlab-highlight:add-note",
       "keys": ["Alt N"],
+      "macKeys": ["Ctrl N"],
       "selector": ".jp-Notebook.jp-mod-commandMode"
     },
     {
       "command": "jupyterlab-highlight:remove",
       "keys": ["Alt Shift H"],
+      "macKeys": ["Ctrl Shift H"],
       "selector": ".jp-MarkdownViewer"
     },
     {
       "command": "jupyterlab-highlight:remove",
       "keys": ["Alt Shift H"],
+      "macKeys": ["Ctrl Shift H"],
       "selector": ".jp-Notebook.jp-mod-commandMode"
     },
     {
       "command": "jupyterlab-highlight:toggle-panel",
       "keys": ["Alt Shift N"],
+      "macKeys": ["Ctrl Shift N"],
       "selector": ".jp-MarkdownViewer"
     },
     {
       "command": "jupyterlab-highlight:toggle-panel",
       "keys": ["Alt Shift N"],
+      "macKeys": ["Ctrl Shift N"],
       "selector": ".jp-Notebook.jp-mod-commandMode"
     }
   ],

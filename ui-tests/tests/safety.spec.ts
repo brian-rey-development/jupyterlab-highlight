@@ -20,10 +20,11 @@ import {
   popoverField,
   pressInSelection,
   selectText,
-  SURFACES
+  SURFACES,
+  SHORTCUT_MODIFIER
 } from './helpers';
 
-const HIGHLIGHT_SHORTCUT = 'Alt+h';
+const HIGHLIGHT_SHORTCUT = `${SHORTCUT_MODIFIER}+h`;
 const LOCKED_WORD = 'stateless';
 const OPEN_WORD = 'deliberate process';
 
@@ -71,7 +72,12 @@ test.describe('byte exact round trips', () => {
       path,
       TRAILING_SPACES_SOURCE.replace(LOCKED_WORD, `==${LOCKED_WORD}==`)
     );
-    await pressInSelection(page, MARKDOWN_SURFACE, LOCKED_WORD, 'Alt+Shift+H');
+    await pressInSelection(
+      page,
+      MARKDOWN_SURFACE,
+      LOCKED_WORD,
+      `${SHORTCUT_MODIFIER}+Shift+H`
+    );
     await expect(marks(page)).toHaveCount(0);
     await expectDocument(page, path, TRAILING_SPACES_SOURCE);
   });
@@ -99,7 +105,7 @@ for (const surface of SURFACES) {
       );
     });
 
-    test('two quick Alt H presses leave one well formed highlight', async ({
+    test('two quick highlight shortcuts leave one well formed highlight', async ({
       page,
       tmpPath
     }) => {
