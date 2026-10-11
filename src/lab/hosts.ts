@@ -1,12 +1,12 @@
 import { ISignal, Signal } from '@lumino/signaling';
 import { IAnalysis, IHighlight, overlaps, wholeRange } from '../core';
-import { analysisFor } from './analysis';
+import { AnalysisCache } from './analysis';
 import { MARK_SELECTOR, RENDERED_SELECTOR } from './constants';
 
 export interface IRenderedState {
   readonly source: string;
   readonly marks: readonly HTMLElement[];
-  /** Analysis of `source`, recomputed through the shared cache on demand. */
+  /** Analysis of `source`, recomputed through the extension's cache on demand. */
   analysis(): IAnalysis;
 }
 
@@ -14,8 +14,8 @@ export type Decorator = (host: HTMLElement, state: IRenderedState) => void;
 
 const WHITESPACE = /\s+/g;
 
-function collapsed(text: string | null): string {
-  return (text ?? '').replace(WHITESPACE, ' ').trim();
+function squeezed(text: string | null): string {
+  return (text ?? '').replace(WHITESPACE, '');
 }
 
 function ownMarks(host: HTMLElement): HTMLElement[] {
@@ -29,7 +29,7 @@ function matchesHighlight(
   mark: HTMLElement
 ): boolean {
   const holdsMath = analysis.math.some(m => overlaps(m, wholeRange(highlight)));
-  return holdsMath || collapsed(mark.textContent) === highlight.text;
+  return holdsMath || squeezed(mark.textContent) === squeezed(highlight.text);
 }
 
 /**
@@ -54,7 +54,10 @@ export class RenderedHosts {
   private readonly _states = new WeakMap<HTMLElement, IRenderedState>();
   private readonly _rendered = new Signal<this, HTMLElement>(this);
 
-  constructor(private readonly _decorate: Decorator) {}
+  constructor(
+    private readonly _decorate: Decorator,
+    readonly analyses: AnalysisCache = new AnalysisCache()
+  ) {}
 
   get rendered(): ISignal<this, HTMLElement> {
     return this._rendered;
@@ -69,7 +72,7 @@ export class RenderedHosts {
     const state = {
       source,
       marks: verifiedMarks(host, analysis),
-      analysis: () => analysisFor(source)
+      analysis: () => this.analyses.getOrEmpty(source)
     };
     this._states.set(host, state);
     if (state.marks.length > 0) {

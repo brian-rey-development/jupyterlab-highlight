@@ -3,6 +3,7 @@ import { MAX_ANALYZE_LENGTH } from '../../core';
 import { AnalysisCache } from '../analysis';
 
 const counter = vi.hoisted(() => ({ calls: 0 }));
+const HOSTILE = vi.hoisted(() => 'THROWS');
 
 vi.mock('../../core', async importOriginal => {
   const original = await importOriginal<typeof import('../../core')>();
@@ -10,6 +11,9 @@ vi.mock('../../core', async importOriginal => {
     ...original,
     tryAnalyze: (text: string) => {
       counter.calls += 1;
+      if (text.startsWith(HOSTILE)) {
+        throw new TypeError('hostile');
+      }
       return original.tryAnalyze(text);
     }
   };
@@ -42,5 +46,20 @@ describe('rejected texts', () => {
     cache.get(huge);
     cache.get(huge);
     expect(counter.calls).toBe(2);
+  });
+});
+
+describe('analysis that throws', () => {
+  it('returns null, logs once and never retries the text', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cache = new AnalysisCache();
+    counter.calls = 0;
+    expect(cache.get('THROWS ==x==')).toBeNull();
+    expect(cache.get('THROWS ==x==')).toBeNull();
+    expect(counter.calls).toBe(1);
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(cache.getOrEmpty('THROWS ==x==').highlights).toEqual([]);
+    expect(cache.get('==fine==')).not.toBeNull();
+    logged.mockRestore();
   });
 });

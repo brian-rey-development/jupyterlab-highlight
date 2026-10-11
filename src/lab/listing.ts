@@ -8,7 +8,9 @@ import {
 import type { IHighlightInfo } from '../tokens';
 import type { RenderedHosts } from './hosts';
 import { ISegment, segmentOrNull, textSegment } from './segments';
+import { safely } from './safely';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
+import { hasNoteLink } from './steps';
 
 export interface ISkippedSource {
   /** Index of the source, the cell index for a notebook. */
@@ -19,12 +21,15 @@ function noteInfo(
   segment: ISegment,
   highlight: IHighlight
 ): Pick<IHighlightInfo, 'note' | 'noteMissing'> {
+  const { analysis } = segment;
   const link = highlight.note;
-  const { definitions } = segment.analysis;
-  const definition = link ? definitions.get(link.identifier) : undefined;
+  const definition = link
+    ? analysis.definitions.get(link.identifier)
+    : undefined;
   return {
     note: definition?.markdown ?? null,
-    noteMissing: link !== null && definition === undefined
+    noteMissing:
+      hasNoteLink(analysis, highlight.index) && definition === undefined
   };
 }
 
@@ -45,7 +50,7 @@ export function highlightInfo(
   };
 }
 
-export function segmentHighlights(
+function segmentHighlights(
   path: string,
   segment: ISegment,
   defaultColor: string
@@ -79,40 +84,49 @@ function sourceHighlights(
   return segmentHighlights(path, textSegment(source, hosts), defaultColor);
 }
 
+function sourcesOf(adapter: IDocumentAdapter): IMarkdownSource[] {
+  return safely(() => adapter.sources(), []);
+}
+
 export function listHighlights(
   adapter: IDocumentAdapter,
   defaultColor: string,
   hosts: RenderedHosts
 ): IHighlightInfo[] {
-  return adapter
-    .sources()
-    .flatMap(source =>
-      sourceHighlights(adapter.path, source, defaultColor, hosts)
-    );
+  return sourcesOf(adapter).flatMap(source =>
+    safely(
+      () => sourceHighlights(adapter.path, source, defaultColor, hosts),
+      []
+    )
+  );
 }
 
 export function hasAnyHighlight(
   adapter: IDocumentAdapter,
   hosts: RenderedHosts
 ): boolean {
-  return adapter
-    .sources()
-    .some(
-      source =>
+  return sourcesOf(adapter).some(source =>
+    safely(
+      () =>
         mayContainSyntax(source.text()) &&
-        textSegment(source, hosts).analysis.highlights.length > 0
-    );
+        textSegment(source, hosts).analysis.highlights.length > 0,
+      false
+    )
+  );
 }
 
 export function skippedSources(
   adapter: IDocumentAdapter,
   hosts: RenderedHosts
 ): ISkippedSource[] {
-  return adapter
-    .sources()
-    .filter(
-      source =>
-        mayContainSyntax(source.text()) && segmentOrNull(source, hosts) === null
+  return sourcesOf(adapter)
+    .filter(source =>
+      safely(
+        () =>
+          mayContainSyntax(source.text()) &&
+          segmentOrNull(source, hosts) === null,
+        true
+      )
     )
     .map(source => ({ index: source.index }));
 }

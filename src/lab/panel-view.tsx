@@ -2,7 +2,7 @@ import type { TranslationBundle } from '@jupyterlab/translation';
 import React, { useState } from 'react';
 import type { IPaletteEntry } from '../core';
 import { Classes } from './constants';
-import { ButtonId, ButtonRow, Chip, IButtonSpec } from './panel-controls';
+import { ButtonId, ButtonRow, Chip, IButtonSpec } from './controls';
 import type { IPanelData, IRow } from './panel-data';
 import type { IPanelDeps } from './panel-deps';
 import { Orphans } from './panel-orphans';
@@ -13,6 +13,7 @@ import type { IDocumentAdapter } from './sources';
 interface IViewProps {
   readonly deps: IPanelDeps;
   readonly data: IPanelData;
+  readonly failed: boolean;
   onRemoved(): void;
 }
 
@@ -90,10 +91,17 @@ function exportSpecs(
   ];
 }
 
+function baseName(path: string): string {
+  return path.split('/').pop() ?? path;
+}
+
 function PanelHeader(props: IViewProps & IFilterState): React.ReactElement {
   const { deps, data, filter, setFilter } = props;
   return (
     <div className={Classes.panelHeader}>
+      <h2 className={Classes.panelDocument}>
+        {baseName(data.adapter?.path ?? '')}
+      </h2>
       <FilterChips
         trans={deps.trans}
         palette={deps.palette()}
@@ -129,35 +137,53 @@ function visibleRows(data: IPanelData, filter: string | null): IRow[] {
   return data.rows.filter(r => filter === null || r.info.color === filter);
 }
 
+function useFilter(adapter: IDocumentAdapter): IFilterState {
+  const [state, setState] = useState<{
+    adapter: IDocumentAdapter;
+    filter: string | null;
+  }>({ adapter, filter: null });
+  return {
+    filter: state.adapter === adapter ? state.filter : null,
+    setFilter: filter => setState({ adapter, filter })
+  };
+}
+
 function PanelContent(
   props: IViewProps & { adapter: IDocumentAdapter }
 ): React.ReactElement {
-  const [filter, setFilter] = useState<string | null>(null);
   const { deps, data, adapter, onRemoved } = props;
-  const rows = visibleRows(data, filter);
+  const { filter, setFilter } = useFilter(adapter);
+  const visible = visibleRows(data, filter);
   const list = { deps, adapter, onRemoved };
   return (
     <div className={Classes.panelSection}>
       <PanelHeader {...props} filter={filter} setFilter={setFilter} />
-      <HighlightList rows={rows} {...list} />
+      <HighlightList rows={data.rows} filter={filter} {...list} />
       <Orphans orphans={data.orphans} {...list} />
-      <FilterStatus deps={deps} hidden={filter !== null && rows.length === 0} />
+      <FilterStatus
+        deps={deps}
+        hidden={filter !== null && visible.length === 0}
+      />
     </div>
   );
 }
 
 export function PanelView(props: IViewProps): React.ReactElement {
-  const { deps, data } = props;
+  const { deps, data, failed } = props;
   const { adapter } = data;
   const listed = data.rows.length > 0 || data.orphans.length > 0;
   return (
     <>
       <p role="status" className={Classes.panelEmpty}>
-        {statusText(deps.trans, data)}
+        {failed
+          ? deps.trans.__('Could not read this document.')
+          : statusText(deps.trans, data)}
       </p>
       {adapter && listed && <PanelContent {...props} adapter={adapter} />}
       {data.skipped.length > 0 && (
-        <p className={Classes.panelEmpty}>{skippedText(deps.trans, data)}</p>
+        <p role="status" className={Classes.panelEmpty}>
+          {skippedText(deps.trans, data)}
+        </p>
       )}
     </>
   );

@@ -1,15 +1,18 @@
 import type { JupyterFrontEnd } from '@jupyterlab/application';
-import { Notification } from '@jupyterlab/apputils';
-import type { ICommandPalette } from '@jupyterlab/apputils';
+import { ICommandPalette, Notification } from '@jupyterlab/apputils';
 import type { IDocumentManager } from '@jupyterlab/docmanager';
 import type { IMarkdownViewerTracker } from '@jupyterlab/markdownviewer';
 import type { INotebookTracker } from '@jupyterlab/notebook';
 import type { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import type { ISettingRegistry } from '@jupyterlab/settingregistry';
-import { ITranslator, nullTranslator } from '@jupyterlab/translation';
-import type { TranslationBundle } from '@jupyterlab/translation';
+import {
+  ITranslator,
+  nullTranslator,
+  TranslationBundle
+} from '@jupyterlab/translation';
 import type { IHighlightColor } from '../tokens';
 import { HighlightActions } from './actions';
+import { AnalysisCache } from './analysis';
 import { HighlightApi } from './api';
 import { CaptureStore } from './captures';
 import { NOTIFICATION_MS, TRANSLATION_DOMAIN } from './constants';
@@ -41,7 +44,7 @@ interface IBaseParts {
   readonly documents: TrackedDocuments;
 }
 
-interface ICoreParts extends IBaseParts {
+interface ILiveParts {
   readonly hosts: RenderedHosts;
   readonly captures: CaptureStore;
   readonly api: HighlightApi;
@@ -54,7 +57,7 @@ interface IFeatureParts {
   readonly tooltip: NoteTooltip;
 }
 
-export type ExtensionParts = ICoreParts & IFeatureParts;
+export type ExtensionParts = IBaseParts & ILiveParts & IFeatureParts;
 
 function liveCapture(
   documents: TrackedDocuments,
@@ -77,18 +80,14 @@ function createApi(
   });
 }
 
-function createLive(
-  deps: IExtensionDeps,
-  base: IBaseParts
-): Pick<ICoreParts, 'hosts' | 'captures' | 'api'> {
+function createLive(deps: IExtensionDeps, base: IBaseParts): ILiveParts {
   const { trans, registry, documents } = base;
-  const hosts = new RenderedHosts(
-    createMarkDecorator({
-      trans,
-      palette: () => registry.palette,
-      defaultColor: () => registry.defaultColor
-    })
-  );
+  const decorate = createMarkDecorator({
+    trans,
+    palette: () => registry.palette,
+    defaultColor: () => registry.defaultColor
+  });
+  const hosts = new RenderedHosts(decorate, new AnalysisCache());
   const captures = new CaptureStore({
     live: () => liveCapture(documents, hosts),
     isMenuOpen: () => deps.app.contextMenu.menu.isAttached
@@ -109,22 +108,23 @@ function droppedReporter(trans: TranslationBundle) {
   );
 }
 
-function createCore(deps: IExtensionDeps): ICoreParts {
+function createBase(deps: IExtensionDeps): IBaseParts {
   const { app } = deps;
   const trans = (deps.translator ?? nullTranslator).load(TRANSLATION_DOMAIN);
   const reportDropped = droppedReporter(trans);
   const settings = readSettings(deps.settings, reportDropped);
   const registry = new HighlightRegistry(settings);
   const documents = new TrackedDocuments(() => app.shell.currentWidget);
-  const base = { trans, reportDropped, registry, documents };
-  return { ...base, ...createLive(deps, base) };
+  return { trans, reportDropped, registry, documents };
 }
 
 function createExporter(
   deps: IExtensionDeps,
-  core: ICoreParts
+  base: IBaseParts,
+  live: ILiveParts
 ): StudySheetExporter {
-  const { trans, hosts, registry } = core;
+  const { trans, registry } = base;
+  const { hosts } = live;
   return new StudySheetExporter({
     docManager: deps.docManager,
     hosts,
@@ -134,26 +134,41 @@ function createExporter(
   });
 }
 
-function createFeatures(deps: IExtensionDeps, core: ICoreParts): IFeatureParts {
-  const { rendermime } = deps;
-  const { trans, hosts, registry } = core;
-  const settings = (): IHighlightSettings => registry.settings;
-  const palette = (): readonly IHighlightColor[] => registry.palette;
-  const actions = new HighlightActions({
-    rendermime,
-    trans,
-    settings,
+function createActions(
+  deps: IExtensionDeps,
+  base: IBaseParts,
+  live: ILiveParts
+): HighlightActions {
+  const { registry } = base;
+  return new HighlightActions({
+    rendermime: deps.rendermime,
+    trans: base.trans,
+    settings: () => registry.settings,
+    analyses: live.hosts.analyses,
     emit: change => registry.emit(change)
   });
+}
+
+function createFeatures(
+  deps: IExtensionDeps,
+  base: IBaseParts,
+  live: ILiveParts
+): IFeatureParts {
+  const { trans, registry } = base;
+  const { hosts } = live;
+  const settings = (): IHighlightSettings => registry.settings;
+  const palette = (): readonly IHighlightColor[] => registry.palette;
+  const actions = createActions(deps, base, live);
   return {
     actions,
-    exporter: createExporter(deps, core),
+    exporter: createExporter(deps, base, live),
     popover: new NotePopover({ actions, hosts, trans, settings, palette }),
-    tooltip: new NoteTooltip({ rendermime, hosts, settings })
+    tooltip: new NoteTooltip({ rendermime: deps.rendermime, hosts, settings })
   };
 }
 
 export function createParts(deps: IExtensionDeps): ExtensionParts {
-  const core = createCore(deps);
-  return { ...core, ...createFeatures(deps, core) };
+  const base = createBase(deps);
+  const live = createLive(deps, base);
+  return { ...base, ...live, ...createFeatures(deps, base, live) };
 }

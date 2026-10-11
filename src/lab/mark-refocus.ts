@@ -4,11 +4,7 @@ import { findMark, IMarkAddress } from './marks';
 import type { RenderedHosts } from './hosts';
 import type { IDocumentAdapter } from './sources';
 import { Timer } from './timer';
-
-export function isIdle(): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body;
-}
+import { focusQuietly, isIdle } from './ui';
 
 /**
  * After an edit the old marks are replaced. Focuses the first address that
@@ -46,7 +42,7 @@ export class MarkRefocus implements IDisposable {
     );
     const mark = marks.find((m): m is HTMLElement => m !== null);
     if (mark && isIdle()) {
-      mark.focus();
+      focusQuietly(mark);
       this.dispose();
     }
   }

@@ -1,13 +1,15 @@
 import { IHighlight, mayContainSyntax } from '../core';
 import type { IHighlightInfo } from '../tokens';
-import { highlightInfo } from './listing';
-import type { RenderedHosts } from './hosts';
-import { ISegment, segmentOrNull } from './selection';
-import type { IDocumentAdapter, IMarkdownSource } from './sources';
+import { BoundedCache } from './bounded-cache';
 import {
   SEGMENT_CACHE_MAX_CHARS,
   SEGMENT_CACHE_MAX_ENTRIES
-} from './ui-constants';
+} from './constants';
+import { highlightInfo } from './listing';
+import type { RenderedHosts } from './hosts';
+import { RowKeys } from './panel-identity';
+import { ISegment, segmentOrNull } from './segments';
+import type { IDocumentAdapter, IMarkdownSource } from './sources';
 
 export interface IRow {
   readonly key: string;
@@ -40,60 +42,44 @@ export const EMPTY_DATA: IPanelData = {
 
 /**
  * One analysis per source, reused while the source text is unchanged. The
- * oldest entries go first once the count or the total text length is over
- * its bound.
+ * least recently used entries go first once the count or the total text
+ * length is over its bound.
  */
 export class SegmentCache {
-  private readonly _entries = new Map<number, ISegment>();
-  private _chars = 0;
+  private readonly _entries: BoundedCache<number, ISegment>;
 
   constructor(
     private readonly _hosts: RenderedHosts,
-    private readonly _maxEntries = SEGMENT_CACHE_MAX_ENTRIES,
-    private readonly _maxChars = SEGMENT_CACHE_MAX_CHARS
-  ) {}
+    maxEntries = SEGMENT_CACHE_MAX_ENTRIES,
+    maxChars = SEGMENT_CACHE_MAX_CHARS
+  ) {
+    this._entries = new BoundedCache({
+      maxEntries,
+      maxCost: maxChars,
+      cost: (_, segment) => segment.text.length
+    });
+  }
 
   get size(): number {
     return this._entries.size;
   }
 
   segmentOf(source: IMarkdownSource): ISegment | null {
-    const text = source.text();
     const cached = this._entries.get(source.index);
-    if (cached?.text === text) {
-      this._store(source.index, cached);
+    if (cached?.text === source.text()) {
       return { ...cached, source };
     }
     const segment = segmentOrNull(source, this._hosts);
     if (segment) {
-      this._store(source.index, segment);
+      this._entries.set(source.index, segment);
     } else {
-      this._drop(source.index);
+      this._entries.delete(source.index);
     }
     return segment;
   }
 
   clear(): void {
     this._entries.clear();
-    this._chars = 0;
-  }
-
-  private _drop(index: number): void {
-    this._chars -= this._entries.get(index)?.text.length ?? 0;
-    this._entries.delete(index);
-  }
-
-  private _store(index: number, segment: ISegment): void {
-    this._drop(index);
-    this._entries.set(index, segment);
-    this._chars += segment.text.length;
-    while (
-      this._entries.size > this._maxEntries ||
-      this._chars > this._maxChars
-    ) {
-      const [oldest] = this._entries.keys();
-      this._drop(oldest);
-    }
   }
 }
 
@@ -101,12 +87,11 @@ function rowOf(
   path: string,
   segment: ISegment,
   highlight: IHighlight,
+  key: string,
   defaultColor: string
 ): IRow {
-  // The ordinal survives edits above the highlight, an offset would remount
-  // the row and drop a draft note.
   return {
-    key: `${segment.source.index}:${highlight.index}`,
+    key,
     info: highlightInfo(path, segment, highlight, defaultColor),
     segment
   };
@@ -122,9 +107,14 @@ function orphansOf(segment: ISegment): IOrphanRow[] {
   }));
 }
 
-function rowsOf(path: string, segment: ISegment, defaultColor: string): IRow[] {
-  return segment.analysis.highlights.map(highlight =>
-    rowOf(path, segment, highlight, defaultColor)
+function rowsOf(
+  path: string,
+  segment: ISegment,
+  keys: readonly string[],
+  defaultColor: string
+): IRow[] {
+  return segment.analysis.highlights.map((highlight, i) =>
+    rowOf(path, segment, highlight, keys[i], defaultColor)
   );
 }
 
@@ -132,10 +122,20 @@ function needsSegment(source: IMarkdownSource): boolean {
   return mayContainSyntax(source.text());
 }
 
+function rowsOfAll(
+  path: string,
+  found: readonly ISegment[],
+  keys: readonly (readonly string[])[],
+  defaultColor: string
+): IRow[] {
+  return found.flatMap((s, i) => rowsOf(path, s, keys[i], defaultColor));
+}
+
 export function collect(
   adapter: IDocumentAdapter | null,
   cache: SegmentCache,
-  defaultColor: string
+  defaultColor: string,
+  keys: RowKeys = new RowKeys()
 ): IPanelData {
   if (!adapter) {
     return EMPTY_DATA;
@@ -145,7 +145,7 @@ export function collect(
   const found = segments.filter((s): s is ISegment => s !== null);
   return {
     adapter,
-    rows: found.flatMap(s => rowsOf(adapter.path, s, defaultColor)),
+    rows: rowsOfAll(adapter.path, found, keys.assign(found), defaultColor),
     orphans: found.flatMap(orphansOf),
     skipped: sources.filter((_, i) => segments[i] === null).map(s => s.index)
   };

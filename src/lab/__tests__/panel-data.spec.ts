@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_ANALYZE_LENGTH } from '../../core';
 import { collect, EMPTY_DATA, SegmentCache } from '../panel-data';
 import { RenderedHosts } from '../hosts';
+import { RowKeys } from '../panel-identity';
 import { fakeAdapter, fakeSource, IFakeSource } from './fakes';
 
 function newCache(): SegmentCache {
@@ -69,25 +70,28 @@ describe('collect', () => {
     expect(collect(null, newCache(), 'yellow')).toBe(EMPTY_DATA);
   });
 
-  it('keys rows by cell and ordinal, keeping the source snapshot', () => {
+  it('gives every row its own key and keeps the source snapshot', () => {
     const adapter = fakeAdapter(
       [editable('==a== ==b==', 2), editable('==c==', 5)],
       { path: 'nb.ipynb', isNotebook: true }
     );
     const data = collect(adapter, newCache(), 'yellow');
-    expect(data.rows.map(row => row.key)).toEqual(['2:0', '2:1', '5:0']);
+    expect(new Set(data.rows.map(row => row.key)).size).toBe(3);
+    expect(data.rows.map(row => row.info.sourceIndex)).toEqual([2, 2, 5]);
     expect(data.rows[0].segment.text).toBe('==a== ==b==');
   });
 
-  it('keeps a row key when text above it changes', () => {
+  it('keeps a row key when highlights change above it', () => {
     const source = editable('==a== ==b==', 2);
     const adapter = fakeAdapter([source], { isNotebook: true });
     const cache = newCache();
-    const before = collect(adapter, cache, 'yellow').rows.map(r => r.key);
-    source.value = 'intro\n\n==a== ==b==';
-    const after = collect(adapter, cache, 'yellow').rows;
-    expect(after.map(r => r.key)).toEqual(before);
-    expect(after[1].segment.text).toBe('intro\n\n==a== ==b==');
+    const keys = new RowKeys();
+    const before = collect(adapter, cache, 'yellow', keys).rows.map(r => r.key);
+    source.value = '==new== ==a== ==b==';
+    const after = collect(adapter, cache, 'yellow', keys).rows;
+    expect(after.slice(1).map(r => r.key)).toEqual(before);
+    expect(after[2].info.index).toBe(2);
+    expect(after[2].segment.text).toBe('==new== ==a== ==b==');
   });
 
   it('reads orphans from the same analysis as the highlights', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../../core';
 import type { ISegment } from '../segments';
-import { isCurrent, isStale } from '../steps';
+import { hasNoteLink, isCurrent, isStale } from '../steps';
 import { fakeSource } from './fakes';
 
 describe('isStale', () => {
@@ -31,5 +31,24 @@ describe('isCurrent', () => {
     expect(isCurrent(segment)).toBe(true);
     source.value = 'changed';
     expect(isCurrent(segment)).toBe(false);
+  });
+});
+
+describe('hasNoteLink', () => {
+  const analysis = analyze(
+    '==a==[^hl-1] ==b== ==c==[^gone]\n\n[^hl-1]: note\n'
+  );
+
+  it('is true for a highlight that references a note', () => {
+    expect(hasNoteLink(analysis, 0)).toBe(true);
+  });
+
+  it('counts a reference without definition as a note link', () => {
+    expect(hasNoteLink(analysis, 2)).toBe(true);
+  });
+
+  it('is false without a reference or for an unknown highlight', () => {
+    expect(hasNoteLink(analysis, 1)).toBe(false);
+    expect(hasNoteLink(analysis, 9)).toBe(false);
   });
 });

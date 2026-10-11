@@ -19,22 +19,39 @@ export async function confirm(text: IConfirmText): Promise<boolean> {
   return result.button.accept;
 }
 
-export function noteLossText(trans: TranslationBundle): IConfirmText {
+function withUndoHint(
+  trans: TranslationBundle,
+  body: string,
+  isNotebook: boolean
+): string {
+  return isNotebook
+    ? `${body} ${trans.__('You can undo this in the editor.')}`
+    : body;
+}
+
+/** Only notebooks promise an undo, the Markdown viewer has none. */
+export function noteLossText(
+  trans: TranslationBundle,
+  isNotebook: boolean
+): IConfirmText {
+  const body = trans.__(
+    'The note attached to this highlight will be deleted too.'
+  );
   return {
     title: trans.__('Remove highlight and note?'),
-    body: trans.__(
-      'The note attached to this highlight will be deleted too. You can undo this in the editor.'
-    ),
+    body: withUndoHint(trans, body, isNotebook),
     accept: trans.__('Remove')
   };
 }
 
-export function deleteNoteText(trans: TranslationBundle): IConfirmText {
+export function deleteNoteText(
+  trans: TranslationBundle,
+  isNotebook: boolean
+): IConfirmText {
+  const body = trans.__('The note will be deleted.');
   return {
     title: trans.__('Delete note?'),
-    body: trans.__(
-      'The note will be deleted. You can undo this in the editor.'
-    ),
+    body: withUndoHint(trans, body, isNotebook),
     accept: trans.__('Delete')
   };
 }

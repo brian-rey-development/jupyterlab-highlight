@@ -1,37 +1,33 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import type { IPaletteEntry } from '../core';
 import { Classes } from './constants';
-import { NoteEditor } from './note-editor';
-import { ButtonRow, IButtonSpec } from './panel-controls';
 import type { IRow } from './panel-data';
-import type { IPanelDeps } from './panel-deps';
-import { jumpTo } from './panel-navigation';
-import type { IListProps } from './panel-orphans';
+import type { IListProps, IPanelDeps } from './panel-deps';
 import { useRemovalFocus } from './panel-focus';
-import { removeRow, saveRowNote } from './panel-operations';
-import type { IDocumentAdapter } from './sources';
+import { jumpTo } from './panel-navigation';
+import { IRowProps, RowNote } from './panel-row-note';
 
-interface IRowProps {
-  readonly deps: IPanelDeps;
-  readonly adapter: IDocumentAdapter;
+interface IEntry {
   readonly row: IRow;
-  readonly entry: IPaletteEntry | undefined;
-  onRemoved(): void;
+  readonly gone: boolean;
 }
 
-function rowMeta(
-  { trans }: IPanelDeps,
-  adapter: IDocumentAdapter,
-  { info }: IRow,
-  entry?: IPaletteEntry
-): string {
+type Pinned = ReadonlyMap<string, IRow>;
+
+function rowMeta({
+  deps,
+  adapter,
+  row,
+  entry
+}: Omit<IRowProps, 'meta'>): string {
+  const { info } = row;
   const label = entry?.label ?? info.color;
   return adapter.isNotebook
-    ? trans.__('%1, cell %2', label, info.sourceIndex + 1)
+    ? deps.trans.__('%1, cell %2', label, info.sourceIndex + 1)
     : label;
 }
 
-function RowTitle(props: IRowProps & { meta: string }): React.ReactElement {
+function RowTitle(props: IRowProps): React.ReactElement {
   const { deps, adapter, row, meta } = props;
   const { info } = row;
   const swatch = `${Classes.swatch} ${Classes.swatchPrefix}${info.color}`;
@@ -48,146 +44,120 @@ function RowTitle(props: IRowProps & { meta: string }): React.ReactElement {
   );
 }
 
-interface IRowActionProps extends IRowProps {
-  readonly meta: string;
-}
-
-function editSpec(
-  { deps, row, meta }: IRowActionProps,
-  edit: Pick<IButtonSpec, 'buttonRef' | 'onClick'>
-): IButtonSpec {
-  const { trans } = deps;
-  const { text, note } = row.info;
-  const adding = note === null;
-  return {
-    id: 'edit',
-    label: adding ? trans.__('Add note') : trans.__('Edit note'),
-    name: adding
-      ? trans.__('Add note to %1, %2', text, meta)
-      : trans.__('Edit note on %1, %2', text, meta),
-    ...edit
-  };
-}
-
-function removeSpec(props: IRowActionProps): IButtonSpec {
-  const { deps, adapter, row, meta, onRemoved } = props;
-  const remove = async (): Promise<void> => {
-    if (await removeRow(deps, adapter, row)) {
-      onRemoved();
-    }
-  };
-  return {
-    id: 'remove',
-    label: deps.trans.__('Remove highlight'),
-    name: deps.trans.__('Remove highlight %1, %2', row.info.text, meta),
-    onClick: () => void remove()
-  };
-}
-
-function useRestoreFocus(editing: boolean) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const wasEditing = useRef(false);
-  useEffect(() => {
-    if (wasEditing.current && !editing) {
-      ref.current?.focus();
-    }
-    wasEditing.current = editing;
-  }, [editing]);
-  return ref;
-}
-
-interface ISavedNote {
-  readonly from: string | null;
-  readonly text: string;
-}
-
-function EditingNote(
-  props: IRowProps & {
-    frozen: IRow;
-    onClose(): void;
-    onSaved(note: string): void;
-  }
-): React.ReactElement {
-  const { deps, adapter, frozen, onClose, onSaved } = props;
+function GoneNotice({ deps }: { deps: IPanelDeps }): React.ReactElement {
   return (
-    <NoteEditor
-      trans={deps.trans}
-      initial={frozen.info.note ?? ''}
-      onSave={note => saveRowNote(deps, adapter, frozen, note)}
-      onSaved={onSaved}
-      onFailure={error => deps.actions.notifyFailure(error)}
-      onClose={onClose}
-    />
+    <p role="status" className={Classes.panelMeta}>
+      {deps.trans.__(
+        'This highlight is no longer in the document. Your draft is kept until you discard it.'
+      )}
+    </p>
   );
 }
 
-function useRowEditing(note: string | null) {
-  const [editing, setEditing] = useState<IRow | null>(null);
-  const [saved, setSaved] = useState<ISavedNote | null>(null);
-  const editRef = useRestoreFocus(editing !== null);
-  return {
-    editing,
-    editRef,
-    shown: saved && saved.from === note ? saved.text : note,
-    start: (row: IRow): void => setEditing(row),
-    stop: (): void => setEditing(null),
-    finish: (text: string): void => {
-      setSaved({ from: editing?.info.note ?? null, text });
-      setEditing(null);
-    }
-  };
-}
-
-function RowNote(props: IRowActionProps): React.ReactElement {
-  const edit = useRowEditing(props.row.info.note);
-  if (edit.editing) {
-    const { editing: frozen, stop: onClose, finish: onSaved } = edit;
-    return <EditingNote {...props} {...{ frozen, onClose, onSaved }} />;
-  }
-  const spec = {
-    buttonRef: edit.editRef,
-    onClick: () => edit.start(props.row)
-  };
+function RowMeta(props: IRowProps): React.ReactElement {
+  const { deps, row, gone, meta } = props;
+  const missing = row.info.noteMissing;
   return (
     <>
-      <p className={Classes.panelNote}>{edit.shown ?? ''}</p>
-      <ButtonRow buttons={[editSpec(props, spec), removeSpec(props)]} />
+      <span className={Classes.panelMeta}>
+        {meta}
+        {missing && (
+          <span className={Classes.panelBadge}>
+            {deps.trans.__('Note missing')}
+          </span>
+        )}
+      </span>
+      {gone && <GoneNotice deps={deps} />}
     </>
   );
 }
 
-function HighlightRow(props: IRowProps): React.ReactElement {
-  const meta = rowMeta(props.deps, props.adapter, props.row, props.entry);
+function HighlightRow(props: Omit<IRowProps, 'meta'>): React.ReactElement {
+  const full = { ...props, meta: rowMeta(props) };
   return (
     <li className={Classes.panelItem}>
-      <RowTitle {...props} meta={meta} />
-      <span className={Classes.panelMeta}>{meta}</span>
-      <RowNote {...props} meta={meta} />
+      <RowTitle {...full} />
+      <RowMeta {...full} />
+      <RowNote {...full} />
     </li>
   );
 }
 
-function entryFor(
-  palette: readonly IPaletteEntry[],
-  { info }: IRow
-): IPaletteEntry | undefined {
-  return palette.find(entry => entry.name === info.color);
+function entriesOf(
+  rows: readonly IRow[],
+  filter: string | null,
+  pinned: Pinned
+): IEntry[] {
+  const shown = rows
+    .filter(
+      r => filter === null || r.info.color === filter || pinned.has(r.key)
+    )
+    .map(row => ({ row, gone: false }));
+  const present = new Set(rows.map(r => r.key));
+  const gone = Array.from(pinned)
+    .filter(([key]) => !present.has(key))
+    .map(([, row]) => ({ row, gone: true }));
+  return [...shown, ...gone];
 }
 
-export function HighlightList({
-  rows,
-  ...rest
-}: IListProps & { rows: readonly IRow[] }): React.ReactElement {
+function withRow(pinned: Pinned, key: string, row: IRow | null): Pinned {
+  if ((pinned.get(key) ?? null) === row) {
+    return pinned;
+  }
+  const next = new Map(pinned);
+  if (row) {
+    next.set(key, row);
+  } else {
+    next.delete(key);
+  }
+  return next;
+}
+
+interface IListViewProps extends IListProps {
+  readonly rows: readonly IRow[];
+  readonly filter: string | null;
+}
+
+type Pin = (key: string, row: IRow | null) => void;
+
+function usePinnedRows(): readonly [Pinned, Pin] {
+  const [pinned, setPinned] = useState<Pinned>(new Map());
+  const pin: Pin = (key, row) => setPinned(now => withRow(now, key, row));
+  return [pinned, pin];
+}
+
+function editingHandler(
+  entries: readonly IEntry[],
+  removed: (index: number) => void,
+  pin: Pin
+): Pin {
+  return (key, row) => {
+    const at = entries.findIndex(e => e.gone && e.row.key === key);
+    if (row === null && at >= 0) {
+      removed(at);
+    }
+    pin(key, row);
+  };
+}
+
+function entryOf(palette: readonly IPaletteEntry[], { info }: IRow) {
+  return palette.find(e => e.name === info.color);
+}
+
+export function HighlightList(props: IListViewProps): React.ReactElement {
+  const { rows, filter, ...rest } = props;
+  const [pinned, pin] = usePinnedRows();
+  const entries = entriesOf(rows, filter, pinned);
+  const [list, removed] = useRemovalFocus(entries.length, rest.onRemoved);
+  const onEditing = editingHandler(entries, removed, pin);
   const palette = rest.deps.palette();
-  const [list, removed] = useRemovalFocus(rows.length, rest.onRemoved);
   return (
     <ul className={Classes.panelList} ref={list}>
-      {rows.map((row, index) => (
+      {entries.map(({ row, gone }, index) => (
         <HighlightRow
           key={row.key}
-          row={row}
-          entry={entryFor(palette, row)}
-          {...rest}
+          {...{ row, gone, onEditing, ...rest }}
+          entry={entryOf(palette, row)}
           onRemoved={() => removed(index)}
         />
       ))}

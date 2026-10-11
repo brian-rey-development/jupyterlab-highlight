@@ -27,12 +27,35 @@ export interface IHighlightInfo {
   readonly noteMissing: boolean;
 }
 
-/** Emitted after the extension changed a document. */
+/**
+ * Emitted once per highlight touched by an edit made through this
+ * extension, after the edit is in the document. It reuses the planner's
+ * change kinds but not its raw fields, which describe the markup as written
+ * (no color for `==text==`, a footnote identifier as note), so the values
+ * below are what a reader of the document would see.
+ */
 export interface IHighlightChange {
+  /**
+   * `added` for a new highlight, `removed` for a deleted one, `recolored`
+   * when only the color changed, `note-set` when a note was created or its
+   * text replaced, `note-removed` when the highlight lost its note.
+   */
   readonly kind: ChangeKind;
+  /** Document path relative to the server root. */
   readonly path: string;
+  /** Visible text of the highlight, with whitespace collapsed. */
   readonly text: string;
-  readonly color: string | null;
+  /**
+   * Resolved color name of the highlight, always set: the default color
+   * for `==text==`, the new color for `recolored`, the last color for
+   * `removed`.
+   */
+  readonly color: string;
+  /**
+   * Markdown of the note the highlight carries after the change, or null
+   * when it has none, when the note was removed, or when the highlight
+   * itself was removed.
+   */
   readonly note: string | null;
 }
 

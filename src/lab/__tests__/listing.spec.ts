@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { analyze, MAX_ANALYZE_LENGTH } from '../../core';
+import { AnalysisCache } from '../analysis';
 import { RenderedHosts } from '../hosts';
 import { nullTranslator } from '@jupyterlab/translation';
 import {
@@ -157,5 +158,69 @@ describe('noteOf', () => {
     expect(noteOf(analysis, 1)).toBe('');
     expect(noteOf(analysis, 2)).toBe('');
     expect(noteOf(analysis, 9)).toBe('');
+  });
+});
+
+describe('hostile cells', () => {
+  class Hostile extends AnalysisCache {
+    override get(text: string) {
+      if (text.includes('HOSTILE')) {
+        throw new TypeError('analysis crashed');
+      }
+      return super.get(text);
+    }
+  }
+
+  const crashing = new RenderedHosts(() => undefined, new Hostile());
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+  afterAll(() => quiet.mockRestore());
+
+  function notebook() {
+    const gone = fakeSource('==gone==', 1, true);
+    gone.text = () => {
+      throw new Error('cell disposed');
+    };
+    return fakeAdapter(
+      [
+        fakeSource('==fine== one', 0, true),
+        fakeSource('HOSTILE ==bad==', 2, true),
+        gone,
+        fakeSource('==fine== two', 3, true)
+      ],
+      { isNotebook: true }
+    );
+  }
+
+  it('lists the other cells', () => {
+    const infos = listHighlights(notebook(), DEFAULT, crashing);
+    expect(infos.map(info => info.text)).toEqual(['fine', 'fine']);
+  });
+
+  it('still sees a highlight elsewhere', () => {
+    expect(hasAnyHighlight(notebook(), crashing)).toBe(true);
+    const hostileOnly = fakeAdapter([fakeSource('HOSTILE ==bad==', 0, true)]);
+    expect(hasAnyHighlight(hostileOnly, crashing)).toBe(false);
+  });
+
+  it('reports unreadable cells as skipped instead of throwing', () => {
+    expect(skippedSources(notebook(), crashing)).toEqual([
+      { index: 2 },
+      { index: 1 }
+    ]);
+  });
+});
+
+describe('adapter that cannot list its sources', () => {
+  it('yields nothing instead of throwing', () => {
+    const adapter = fakeAdapter([]);
+    adapter.sources = () => {
+      throw new Error('disposed');
+    };
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(listHighlights(adapter, DEFAULT, hosts)).toEqual([]);
+    expect(hasAnyHighlight(adapter, hosts)).toBe(false);
+    expect(skippedSources(adapter, hosts)).toEqual([]);
+    quiet.mockRestore();
   });
 });

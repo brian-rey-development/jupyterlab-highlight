@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { RenderedHosts } from '../hosts';
 import { resolveLive } from '../note-save';
 import { touchedMark } from '../note-route';
-import { ICapture, ISegment, textSegment } from '../selection';
+import { ICapture } from '../selection';
+import { ISegment, textSegment } from '../segments';
 import { fakeAdapter, fakeSource, IFakeSource } from './fakes';
 import { NOTED, NOTED_HTML, renderedDoc } from './ui-fixtures';
 
@@ -44,6 +45,45 @@ describe('resolveLive', () => {
     source.value = NOTED.replace('plain', 'other');
     source.alive = false;
     expect(resolveLive(hosts, segment, 0)).toBeNull();
+  });
+});
+
+describe('resolveLive with repeated texts', () => {
+  const TWICE = 'one ==foo== two ==foo== three';
+
+  function liveAfter(before: string, after: string, index: number) {
+    const source = fakeSource(before);
+    const segment = { ...textSegment(source, hosts), touched: [index] };
+    source.value = after;
+    return resolveLive(hosts, segment, index);
+  }
+
+  it('refuses the second foo when a highlight was added above it', () => {
+    expect(liveAfter(TWICE, `==new== ${TWICE}`, 1)).toBeNull();
+  });
+
+  it('refuses the second foo when the first one was removed', () => {
+    expect(liveAfter(TWICE, 'one foo two ==foo== three', 1)).toBeNull();
+  });
+
+  it('refuses the first foo when a highlight was added above it', () => {
+    expect(liveAfter(TWICE, `==new== ${TWICE}`, 0)).toBeNull();
+  });
+
+  it('keeps the second foo when only text around it changed', () => {
+    const live = liveAfter(TWICE, `intro. ${TWICE} and more`, 1);
+    expect(live?.index).toBe(1);
+    expect(live?.segment.touched).toEqual([1]);
+  });
+
+  it('keeps the first foo when the second one was removed', () => {
+    expect(liveAfter(TWICE, 'one ==foo== two foo three', 0)?.index).toBe(0);
+  });
+
+  it('refuses when the highlights before it changed their text', () => {
+    expect(
+      liveAfter(TWICE, TWICE.replace('==foo== two', '==bar== two'), 1)
+    ).toBeNull();
   });
 });
 

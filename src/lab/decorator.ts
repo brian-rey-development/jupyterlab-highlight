@@ -44,6 +44,14 @@ function accessibleName(mark: HTMLElement, deps: IDecoratorDeps): string {
   return parts.reduce((all, part) => trans.__('%1, %2', all, part));
 }
 
+function titleMissingNote(mark: HTMLElement, trans: TranslationBundle): void {
+  if (mark.classList.contains(MISSING_NOTE_CLASS)) {
+    mark.setAttribute('title', trans.__('Note missing'));
+  } else {
+    mark.removeAttribute('title');
+  }
+}
+
 function decorate(mark: HTMLElement, deps: IDecoratorDeps): void {
   const holdsLink = mark.querySelector('a') !== null;
   mark.classList.add(Classes.interactive);
@@ -51,6 +59,7 @@ function decorate(mark: HTMLElement, deps: IDecoratorDeps): void {
   mark.setAttribute('role', holdsLink ? 'group' : 'button');
   mark.setAttribute('aria-roledescription', deps.trans.__('highlight'));
   mark.setAttribute('aria-label', accessibleName(mark, deps));
+  titleMissingNote(mark, deps.trans);
 }
 
 export function createMarkDecorator(deps: IDecoratorDeps): Decorator {

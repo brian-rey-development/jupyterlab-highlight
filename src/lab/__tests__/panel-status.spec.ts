@@ -17,6 +17,12 @@ describe('skippedText', () => {
     );
   });
 
+  it('uses the singular for a single cell', () => {
+    expect(skippedText(trans, dataWith([4], true))).toBe(
+      'This cell is too large to analyze and is not listed (Cell 5).'
+    );
+  });
+
   it('caps the list and counts the rest', () => {
     const many = Array.from({ length: 11 }, (_, i) => i);
     expect(skippedText(trans, dataWith(many, true))).toContain(

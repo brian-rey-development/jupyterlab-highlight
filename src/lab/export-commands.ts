@@ -5,6 +5,7 @@ import type { TrackedDocuments } from './documents';
 import type { IExporter } from './export';
 import type { RenderedHosts } from './hosts';
 import { hasAnyHighlight } from './listing';
+import { safely } from './safely';
 import type { IDocumentAdapter } from './sources';
 
 export type CommandOptions = Parameters<
@@ -24,8 +25,10 @@ interface IExportText {
 }
 
 function hasHighlights(deps: IExportCommandDeps): boolean {
-  const adapter = deps.documents.current();
-  return adapter !== null && hasAnyHighlight(adapter, deps.hosts);
+  return safely(() => {
+    const adapter = deps.documents.current();
+    return adapter !== null && hasAnyHighlight(adapter, deps.hosts);
+  }, false);
 }
 
 function exportCommand(

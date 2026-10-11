@@ -31,6 +31,7 @@ export interface IHighlightSettings {
 
 const DEFAULT_TOOLTIP_DELAY_MS = 300;
 const MAX_TOOLTIP_DELAY_MS = 5000;
+const WORST_CASE_COUNTER = '99999';
 
 export const DEFAULT_SETTINGS: IHighlightSettings = {
   palette: DEFAULT_PALETTE,
@@ -53,7 +54,8 @@ function delay(value: unknown): number {
 }
 
 function prefix(value: unknown): string {
-  return typeof value === 'string' && isNoteLabel(`${value}1`)
+  return typeof value === 'string' &&
+    isNoteLabel(`${value}${WORST_CASE_COUNTER}`)
     ? value
     : DEFAULT_NOTE_LABEL_PREFIX;
 }

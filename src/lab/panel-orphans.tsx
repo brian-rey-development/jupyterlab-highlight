@@ -1,63 +1,87 @@
 import React from 'react';
-import { Classes } from './constants';
-import { ButtonRow, IButtonSpec } from './panel-controls';
+import { Classes, MAX_ORPHAN_NAME_CHARS } from './constants';
+import { ButtonRow, IButtonSpec } from './controls';
 import type { IOrphanRow } from './panel-data';
-import type { IPanelDeps } from './panel-deps';
+import type { IListProps } from './panel-deps';
+import { DELETE_SELECTOR, useRemovalFocus } from './panel-focus';
 import { deleteOrphan } from './panel-operations';
-import type { IDocumentAdapter } from './sources';
 
-export interface IListProps {
-  readonly deps: IPanelDeps;
-  readonly adapter: IDocumentAdapter;
-  onRemoved(): void;
+const ELLIPSIS = '...';
+
+function shortened(markdown: string): string {
+  const text = markdown.replace(/\s+/g, ' ').trim();
+  return text.length > MAX_ORPHAN_NAME_CHARS
+    ? `${text.slice(0, MAX_ORPHAN_NAME_CHARS)}${ELLIPSIS}`
+    : text;
 }
 
-function orphanSpec(
-  { deps, adapter, onRemoved }: IListProps,
-  orphan: IOrphanRow
-): IButtonSpec {
+interface IOrphanProps extends IListProps {
+  readonly orphan: IOrphanRow;
+  onDeleted(): void;
+}
+
+function orphanSpec({
+  deps,
+  adapter,
+  orphan,
+  onDeleted
+}: IOrphanProps): IButtonSpec {
   const { trans } = deps;
   const remove = async (): Promise<void> => {
     if (await deleteOrphan(deps, adapter, orphan)) {
-      onRemoved();
+      onDeleted();
     }
   };
+  const subject = shortened(orphan.markdown) || orphan.label;
   return {
     id: 'delete',
     label: trans.__('Delete note'),
-    name: trans.__('Delete note %1', orphan.label),
+    name: trans.__('Delete note %1', subject),
     onClick: () => void remove()
   };
 }
 
-function OrphanRowView({
-  orphan,
-  ...rest
-}: IListProps & { orphan: IOrphanRow }): React.ReactElement {
+function OrphanRowView(props: IOrphanProps): React.ReactElement {
   return (
     <li className={Classes.panelItem}>
-      <p className={Classes.panelNote}>{orphan.markdown}</p>
-      <ButtonRow buttons={[orphanSpec(rest, orphan)]} />
+      <p className={Classes.panelNote}>{props.orphan.markdown}</p>
+      <ButtonRow buttons={[orphanSpec(props)]} />
     </li>
   );
 }
 
-export function Orphans({
-  orphans,
-  ...rest
-}: IListProps & { orphans: readonly IOrphanRow[] }): React.ReactElement | null {
-  if (orphans.length === 0) {
+interface IOrphanListProps extends IListProps {
+  readonly orphans: readonly IOrphanRow[];
+}
+
+function OrphanList({ orphans, ...rest }: IOrphanListProps) {
+  const [list, removed] = useRemovalFocus(
+    orphans.length,
+    rest.onRemoved,
+    DELETE_SELECTOR
+  );
+  return (
+    <ul className={Classes.panelList} ref={list}>
+      {orphans.map((orphan, index) => (
+        <OrphanRowView
+          key={orphan.key}
+          orphan={orphan}
+          {...rest}
+          onDeleted={() => removed(index)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+export function Orphans(props: IOrphanListProps): React.ReactElement | null {
+  if (props.orphans.length === 0) {
     return null;
   }
-  const { trans } = rest.deps;
   return (
     <section className={Classes.panelSection}>
-      <h3>{trans.__('Notes without a highlight')}</h3>
-      <ul className={Classes.panelList}>
-        {orphans.map(orphan => (
-          <OrphanRowView key={orphan.key} orphan={orphan} {...rest} />
-        ))}
-      </ul>
+      <h3>{props.deps.trans.__('Notes without a highlight')}</h3>
+      <OrphanList {...props} />
     </section>
   );
 }

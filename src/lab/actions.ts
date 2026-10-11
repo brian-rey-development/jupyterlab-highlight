@@ -13,6 +13,7 @@ import {
   planSetNote
 } from '../core';
 import type { IHighlightChange } from '../tokens';
+import type { AnalysisCache } from './analysis';
 import { confirm, deleteNoteText, IConfirmText, noteLossText } from './confirm';
 import { NOTIFICATION_MS } from './constants';
 import { Problem, problemMessage } from './messages';
@@ -21,11 +22,12 @@ import type { ICapture } from './selection';
 import type { ISegment } from './segments';
 import type { ISettingsSource } from './settings';
 import type { IDocumentAdapter } from './sources';
-import { hasNote, highlightStep, IStep, removeStep } from './steps';
+import { hasNoteLink, highlightStep, IStep, removeStep } from './steps';
 
 export interface IActionDeps extends ISettingsSource {
   readonly rendermime: Pick<IRenderMimeRegistry, 'markdownParser'>;
   readonly trans: TranslationBundle;
+  readonly analyses?: AnalysisCache;
   emit(change: IHighlightChange): void;
 }
 
@@ -37,10 +39,11 @@ export class HighlightActions {
   private readonly _pipeline: EditPipeline;
 
   constructor(private readonly _deps: IActionDeps) {
-    const { rendermime, trans } = _deps;
+    const { rendermime, trans, analyses } = _deps;
     this._pipeline = new EditPipeline({
       rendermime,
       trans,
+      analyses,
       settings: () => _deps.settings(),
       emit: change => _deps.emit(change),
       notify: problem => this.notify(problem)
@@ -74,8 +77,10 @@ export class HighlightActions {
     if (hit.length === 0) {
       return this._failWith(capture.failure ?? 'no-highlight');
     }
-    const lossy = hit.some(s => hasNote(s, s.touched));
-    if (lossy && !(await this._confirm(noteLossText(this._deps.trans)))) {
+    const lossy = hit.some(s =>
+      s.touched.some(i => hasNoteLink(s.analysis, i))
+    );
+    if (lossy && !(await this._confirmLoss(capture.adapter))) {
       return false;
     }
     return this._pipeline.run(capture.adapter, hit.map(removeStep));
@@ -126,8 +131,8 @@ export class HighlightActions {
     segment: ISegment,
     index: number
   ): Promise<boolean> {
-    const lossy = hasNote(segment, [index]);
-    if (lossy && !(await this._confirm(noteLossText(this._deps.trans)))) {
+    const lossy = hasNoteLink(segment.analysis, index);
+    if (lossy && !(await this._confirmLoss(adapter))) {
       return false;
     }
     const plan = (a: IAnalysis) => planRemoveAt(a, index);
@@ -155,11 +160,17 @@ export class HighlightActions {
     identifier: string
   ): Promise<boolean> {
     const plan = (a: IAnalysis) => planDeleteDefinition(a, identifier);
-    return this._pipeline.run(adapter, singleStep(segment, plan));
+    const step: IStep = { segment, plan, removesText: true };
+    return this._pipeline.run(adapter, [step]);
   }
 
-  confirmDeleteNote(): Promise<boolean> {
-    return this._confirm(deleteNoteText(this._deps.trans));
+  confirmDeleteNote(adapter?: IDocumentAdapter): Promise<boolean> {
+    const text = deleteNoteText(this._deps.trans, adapter?.isNotebook ?? false);
+    return this._confirm(text);
+  }
+
+  private _confirmLoss(adapter: IDocumentAdapter): Promise<boolean> {
+    return this._confirm(noteLossText(this._deps.trans, adapter.isNotebook));
   }
 
   private _confirm(text: IConfirmText): Promise<boolean> {

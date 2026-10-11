@@ -8,7 +8,8 @@ import {
   saveSession
 } from '../popover-session';
 import { RenderedHosts } from '../hosts';
-import { ICapture, ISegment, segmentOrNull } from '../selection';
+import { ICapture } from '../selection';
+import { ISegment, segmentOrNull } from '../segments';
 import { fakeAdapter, fakeSource } from './fakes';
 
 const NOTED = '==a==[^hl-1] ==b==\n\n[^hl-1]: first\n';
@@ -149,6 +150,21 @@ describe('liveSession', () => {
     const open = session();
     open.segment.source.text = () => NOTED.replace('==a==', '==z==');
     expect(liveSession(hosts, open)).toBeNull();
+  });
+
+  it('refuses the second of two equal texts after a highlight was added above', () => {
+    const twice = 'one ==foo== two ==foo== three';
+    const open = session(twice, 1);
+    open.segment.source.text = () => `==new== ${twice}`;
+    expect(liveSession(hosts, open)).toBeNull();
+  });
+
+  it('keeps the second of two equal texts when only the text around changed', () => {
+    const twice = 'one ==foo== two ==foo== three';
+    const open = session(twice, 1);
+    open.segment.source.text = () => `intro ${twice}`;
+    const live = liveSession(hosts, open);
+    expect(live?.kind === 'mark' && live.index).toBe(1);
   });
 
   it('refuses a pending session once the source changed', () => {

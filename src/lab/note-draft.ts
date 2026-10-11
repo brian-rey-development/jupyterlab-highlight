@@ -2,9 +2,12 @@ import type { TranslationBundle } from '@jupyterlab/translation';
 import { RefObject, useEffect, useRef, useState } from 'react';
 import { KeyIntent } from './keys';
 import type { SaveResult } from './note-save';
+import { isIdle } from './ui';
 
 export interface IEditorProps {
   readonly trans: TranslationBundle;
+  /** Names the highlight the editor belongs to, for assistive technology. */
+  readonly label: string;
   readonly initial: string;
   onSave(note: string): Promise<SaveResult>;
   onSaved(note: string): void;
@@ -54,6 +57,19 @@ export function useConfirmFocus(confirming: boolean): IFocusTargets {
     wasConfirming.current = confirming;
   }, [confirming]);
   return { field, keep };
+}
+
+export function useSaveFocus(
+  saving: boolean,
+  field: RefObject<HTMLTextAreaElement>
+): void {
+  const wasSaving = useRef(false);
+  useEffect(() => {
+    if (wasSaving.current && !saving && isIdle()) {
+      field.current?.focus();
+    }
+    wasSaving.current = saving;
+  }, [saving, field]);
 }
 
 async function submit(props: IEditorProps, draft: string): Promise<boolean> {

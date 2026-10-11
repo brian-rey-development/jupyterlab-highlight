@@ -1,5 +1,4 @@
 import { frontMatterLength, IAnalysis, IRange, renderedOffset } from '../core';
-import { analysisFor, tryAnalysisFor } from './analysis';
 import type { RenderedHosts } from './hosts';
 import type { IMarkdownSource } from './sources';
 
@@ -59,7 +58,7 @@ export function segmentOrNull(
 ): ISegment | null {
   const text = source.text();
   const offset = fileOffset(source, text, hosts);
-  const analysis = tryAnalysisFor(text.slice(offset));
+  const analysis = hosts.analyses.get(text.slice(offset));
   return analysis
     ? { source, text, offset, analysis, range: null, touched: [] }
     : null;
@@ -75,6 +74,6 @@ export function textSegment(
     return found;
   }
   const text = source.text();
-  const analysis = analysisFor('');
+  const analysis = hosts.analyses.getOrEmpty('');
   return { source, text, offset: 0, analysis, range: null, touched: [] };
 }

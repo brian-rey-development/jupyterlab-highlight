@@ -12,6 +12,7 @@ import {
   skippedNames,
   skippedSources
 } from './listing';
+import { errorText } from './messages';
 import type { IPaletteSource, ISettingsSource } from './settings';
 import type { IDocumentAdapter } from './sources';
 
@@ -244,8 +245,7 @@ export class StudySheetExporter implements IExporter {
   }
 
   private _fail(message: string, error: unknown): void {
-    const reason = error instanceof Error ? error.message : String(error);
-    const detail = this._deps.trans.__('%1 %2', message, reason);
+    const detail = this._deps.trans.__('%1 %2', message, errorText(error));
     Notification.error(detail, { autoClose: NOTIFICATION_MS });
   }
 

@@ -12,6 +12,7 @@ import type {
 import type { RenderedHosts } from './hosts';
 import { listHighlights, touchedHighlights } from './listing';
 import type { IPaletteApi } from './registry';
+import { safely } from './safely';
 import type { ICapture } from './selection';
 import type { IDocumentAdapter } from './sources';
 
@@ -70,6 +71,22 @@ export class HighlightApi implements IHighlightRegistry, IDisposable {
   }
 
   currentSelection(): IHighlightSelection | null {
+    return safely(() => this._selection(), null);
+  }
+
+  highlightsOf(widget: Widget): readonly IHighlightInfo[] {
+    return safely(() => this._highlightsOf(widget), []);
+  }
+
+  dispose(): void {
+    if (this._disposed) {
+      return;
+    }
+    this._disposed = true;
+    Signal.clearData(this);
+  }
+
+  private _selection(): IHighlightSelection | null {
     const capture = this._deps.activeCapture();
     if (!capture) {
       return null;
@@ -82,18 +99,10 @@ export class HighlightApi implements IHighlightRegistry, IDisposable {
     };
   }
 
-  highlightsOf(widget: Widget): readonly IHighlightInfo[] {
+  private _highlightsOf(widget: Widget): readonly IHighlightInfo[] {
     const adapter = this._deps.adapterOf(widget);
     const { hosts } = this._deps;
     return adapter ? listHighlights(adapter, this.defaultColor, hosts) : [];
-  }
-
-  dispose(): void {
-    if (this._disposed) {
-      return;
-    }
-    this._disposed = true;
-    Signal.clearData(this);
   }
 
   private _onPalette(_: unknown, palette: readonly IHighlightColor[]): void {

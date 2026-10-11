@@ -54,6 +54,20 @@ describe('readSettings', () => {
   });
 });
 
+describe('note prefix', () => {
+  it('accepts the longest prefix whose labels stay valid up to 99999 notes', () => {
+    const longest = 'a'.repeat(59);
+    expect(read({ notePrefix: longest }).notePrefix).toBe(longest);
+  });
+
+  it('rejects a prefix whose tenth label would be too long', () => {
+    const tooLong = 'a'.repeat(63);
+    expect(read({ notePrefix: tooLong }).notePrefix).toBe(
+      DEFAULT_SETTINGS.notePrefix
+    );
+  });
+});
+
 describe('dropped palette entries', () => {
   const good = {
     name: 'ok',

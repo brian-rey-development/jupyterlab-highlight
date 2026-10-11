@@ -7,11 +7,12 @@ import {
 } from '@lumino/disposable';
 import type { Widget } from '@lumino/widgets';
 import { registerCommands } from './commands';
+import { createParts, ExtensionParts, IExtensionDeps } from './extension-parts';
+import { MarkdownFileAdapter } from './file-adapter';
 import { HighlightMenu } from './menu';
+import { NotebookAdapter } from './notebook-adapter';
 import { installRenderer } from './renderer';
 import { readSettings } from './settings';
-import { MarkdownFileAdapter } from './file-adapter';
-import { NotebookAdapter } from './notebook-adapter';
 import { connectedUntilDisposed } from './signals';
 import type { IDocumentAdapter } from './sources';
 import { PaletteStyles } from './styles';
@@ -19,8 +20,6 @@ import {
   IInteractionHandlers,
   WidgetInteractions
 } from './widget-interactions';
-
-import { createParts, ExtensionParts, IExtensionDeps } from './extension-parts';
 
 export class HighlightExtension implements IDisposable {
   readonly parts: ExtensionParts;
@@ -41,7 +40,8 @@ export class HighlightExtension implements IDisposable {
       return;
     }
     this._disposed = true;
-    const { documents, captures, tooltip, popover, registry, api } = this.parts;
+    const { documents, captures, tooltip, popover, registry, api, hosts } =
+      this.parts;
     this._owned.dispose();
     documents.dispose();
     tooltip.dispose();
@@ -49,6 +49,7 @@ export class HighlightExtension implements IDisposable {
     captures.dispose();
     api.dispose();
     registry.dispose();
+    hosts.analyses.clear();
   }
 
   private _start(): void {

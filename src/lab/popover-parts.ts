@@ -1,10 +1,10 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
-import type { IPaletteEntry } from '../core';
+import { IPaletteEntry, linksOf } from '../core';
 import { Classes, NOTE_FIELD_ROWS } from './constants';
-import { changedMessage } from './note-save';
+import { changedMessage } from './messages';
+import { buildAnchor } from './note-links';
 import { SwatchGroup } from './popover-swatches';
 import { create } from './ui';
-import { NOTICE_CLASS } from './ui-constants';
 
 export function button(
   label: string,
@@ -17,7 +17,7 @@ export function button(
   return element;
 }
 
-export function buildField(
+function buildField(
   trans: TranslationBundle,
   note: string
 ): HTMLTextAreaElement {
@@ -30,7 +30,7 @@ export function buildField(
   return field;
 }
 
-export function buildRoot(trans: TranslationBundle): HTMLElement {
+function buildRoot(trans: TranslationBundle): HTMLElement {
   return create('div', Classes.popover, {
     role: 'dialog',
     'aria-modal': 'false',
@@ -38,8 +38,8 @@ export function buildRoot(trans: TranslationBundle): HTMLElement {
   });
 }
 
-export function buildNotice(trans: TranslationBundle): HTMLElement {
-  const notice = create('p', NOTICE_CLASS, { role: 'alert' });
+function buildNotice(trans: TranslationBundle): HTMLElement {
+  const notice = create('p', Classes.popoverNotice, { role: 'alert' });
   notice.textContent = changedMessage(trans);
   notice.hidden = true;
   return notice;
@@ -59,7 +59,7 @@ function buttonGroup(
   return group;
 }
 
-export function buildConfirm(
+function buildConfirm(
   trans: TranslationBundle,
   onKeep: () => void,
   onDiscard: () => void
@@ -77,17 +77,41 @@ export function buildConfirm(
   return { box, buttons };
 }
 
+export interface IViewHandlers {
+  save(): void;
+  remove(): void;
+  cancel(): void;
+  pick(color: string): void;
+}
+
 export interface IPartsOptions {
   readonly trans: TranslationBundle;
   readonly palette: readonly IPaletteEntry[];
   readonly note: string;
   readonly canRemove: boolean;
-  readonly handlers: {
-    save(): void;
-    remove(): void;
-    cancel(): void;
-    pick(color: string): void;
-  };
+  readonly handlers: IViewHandlers;
+}
+
+function buildStatus(): HTMLElement {
+  return create('p', Classes.popoverStatus, { role: 'status' });
+}
+
+function buildLinks(trans: TranslationBundle, note: string): HTMLElement {
+  const group = create('div', Classes.popoverLinks, {
+    role: 'group',
+    'aria-label': trans.__('Links in this note')
+  });
+  const list = create('ul', '');
+  list.append(
+    ...linksOf(note).map(link => {
+      const item = create('li', '');
+      item.append(buildAnchor(link));
+      return item;
+    })
+  );
+  group.append(list);
+  group.hidden = list.childElementCount === 0;
+  return group;
 }
 
 export interface IPartsCallbacks {
@@ -102,6 +126,7 @@ export interface IPopoverParts {
   readonly field: HTMLTextAreaElement;
   readonly confirm: IConfirmParts;
   readonly notice: HTMLElement;
+  readonly status: HTMLElement;
   readonly actions: HTMLButtonElement[];
 }
 
@@ -133,6 +158,8 @@ export function assembleParts(
   const row = create('div', Classes.popoverActions);
   row.append(...actions);
   const root = buildRoot(trans);
-  root.append(swatches.element, field, notice, confirm.box, row);
-  return { root, swatches, field, confirm, notice, actions };
+  const status = buildStatus();
+  const links = buildLinks(trans, options.note);
+  root.append(swatches.element, field, links, notice, confirm.box, status, row);
+  return { root, swatches, field, confirm, notice, status, actions };
 }

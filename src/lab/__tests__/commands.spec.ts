@@ -1,11 +1,16 @@
 import { nullTranslator } from '@jupyterlab/translation';
 import { CommandRegistry } from '@lumino/commands';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyze, DEFAULT_PALETTE } from '../../core';
-import { registerCommands, unusableReason } from '../commands';
+import {
+  registerCommands,
+  registerPanelCommand,
+  unusableReason
+} from '../commands';
 import { CommandIds } from '../constants';
 import { RenderedHosts } from '../hosts';
-import { ICapture, textSegment } from '../selection';
+import { ICapture } from '../selection';
+import { textSegment } from '../segments';
 import { DEFAULT_SETTINGS } from '../settings';
 import { fakeAdapter, fakeSource, IFakeSource } from './fakes';
 
@@ -15,7 +20,6 @@ const notify = vi.fn();
 const notifyFailure = vi.fn();
 const highlight = vi.fn();
 const remove = vi.fn();
-const openMark = vi.fn();
 const openPending = vi.fn();
 
 beforeEach(() => {
@@ -23,7 +27,6 @@ beforeEach(() => {
   notifyFailure.mockClear();
   highlight.mockReset();
   remove.mockReset();
-  openMark.mockClear();
   openPending.mockClear();
 });
 
@@ -50,7 +53,7 @@ function setup(
     },
     captures: { active: () => capture, take: () => capture },
     actions: { highlight, remove, notify, notifyFailure },
-    popover: { openMark, openPending },
+    popover: { openPending },
     hosts: hostsArg,
     exporter: { copy: vi.fn(), save: vi.fn() },
     documents: { current: () => current },
@@ -172,14 +175,26 @@ describe('add note routing', () => {
     return { adapter, segments: [segment], text: '', failure: null };
   }
 
-  it('reports several noted highlights as conflicting', () => {
-    const commands = setup(touching([0, 1]));
+  it('leaves conflicting notes to the popover routing', () => {
+    const capture = touching([0, 1]);
+    const commands = setup(capture);
     void commands.execute(CommandIds.addNote);
-    expect(notify).toHaveBeenCalledWith('conflicting-notes');
+    expect(openPending).toHaveBeenCalledWith(capture);
+  });
+
+  it('reports a capture failure without opening the popover', () => {
+    const failed = { ...touching([]), failure: 'stale' as const };
+    void setup(failed).execute(CommandIds.addNote);
+    expect(notify).toHaveBeenCalledWith('stale');
     expect(openPending).not.toHaveBeenCalled();
   });
 
-  it('edits the single touched mark even when text is selected', () => {
+  it('reports a missing selection', () => {
+    void setup(null).execute(CommandIds.addNote);
+    expect(notify).toHaveBeenCalledWith('no-selection');
+  });
+
+  it('hands the single touched mark to the popover even when text is selected', () => {
     const host = document.createElement('div');
     host.className = 'jp-RenderedMarkdown';
     host.innerHTML =
@@ -190,10 +205,7 @@ describe('add note routing', () => {
     const commands = setup(capture, capture.adapter, own);
     expect(commands.label(CommandIds.addNote)).toBe('Edit Note');
     void commands.execute(CommandIds.addNote);
-    expect(openMark).toHaveBeenCalledWith(
-      capture.adapter,
-      host.querySelectorAll('mark')[1]
-    );
+    expect(openPending).toHaveBeenCalledWith(capture);
   });
 
   it('starts a new note when nothing is touched', () => {
@@ -220,5 +232,77 @@ describe('failing actions', () => {
     const commands = setup({ ...capture, segments: [touched] });
     await commands.execute(CommandIds.remove);
     expect(notifyFailure).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('hostile state', () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+  afterAll(() => quiet.mockRestore());
+
+  function throwing(): ICapture {
+    throw new Error('hostile cell');
+  }
+
+  function failing(current: () => ICapture | null) {
+    const commands = new CommandRegistry();
+    registerCommands({
+      app: { commands },
+      colors: { palette: DEFAULT_PALETTE, defaultColor: 'yellow' },
+      captures: { active: current, take: current },
+      actions: { highlight, remove, notify, notifyFailure },
+      popover: { openPending },
+      hosts,
+      exporter: { copy: vi.fn(), save: vi.fn() },
+      documents: { current: () => fakeAdapter([fakeSource('==x==')]) },
+      trans,
+      palette: null
+    });
+    return commands;
+  }
+
+  it('never throws from enablement, visibility, labels or captions', () => {
+    const commands = failing(throwing);
+    [CommandIds.highlight, CommandIds.addNote, CommandIds.remove].forEach(
+      id => {
+        expect(commands.isEnabled(id)).toBe(false);
+        expect(commands.isVisible(id)).toBe(false);
+        expect(() => commands.label(id)).not.toThrow();
+        expect(() => commands.caption(id)).not.toThrow();
+      }
+    );
+    expect(commands.label(CommandIds.addNote)).toBe('Add Note');
+    expect(quiet).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables export when the document cannot be read', () => {
+    const adapter = fakeAdapter([fakeSource('==x==')]);
+    adapter.sources = () => {
+      throw new Error('disposed');
+    };
+    const commands = setup(null, adapter);
+    expect(commands.isEnabled(CommandIds.exportFile)).toBe(false);
+  });
+
+  it('reports a throwing add note execution as a failure', async () => {
+    await failing(throwing).execute(CommandIds.addNote);
+    expect(notifyFailure).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('panel command', () => {
+  it('only shows the panel, so it is never toggled', async () => {
+    const commands = new CommandRegistry();
+    const activateById = vi.fn();
+    const panel = { id: 'jp-hl-panel' };
+    registerPanelCommand({
+      app: { commands, shell: { activateById } },
+      trans,
+      panel,
+      palette: null
+    });
+    expect(commands.isToggled(CommandIds.togglePanel)).toBe(false);
+    await commands.execute(CommandIds.togglePanel);
+    expect(activateById).toHaveBeenCalledWith('jp-hl-panel');
   });
 });

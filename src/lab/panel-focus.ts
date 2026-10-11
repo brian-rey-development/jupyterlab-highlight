@@ -6,20 +6,28 @@ interface IRemovedFocus {
   readonly count: number;
 }
 
-function focusTitle(list: HTMLUListElement | null, index: number): void {
-  const titles = list?.querySelectorAll<HTMLElement>(`.${Classes.panelText}`);
-  titles?.[index]?.focus();
+export const TITLE_SELECTOR = `.${Classes.panelText}`;
+export const DELETE_SELECTOR = `.${Classes.panelButtons} button`;
+
+function focusItem(
+  list: HTMLUListElement | null,
+  selector: string,
+  index: number
+): void {
+  const items = list?.querySelectorAll<HTMLElement>(selector);
+  items?.[index]?.focus();
 }
 
 function settleFocus(
   pending: MutableRefObject<IRemovedFocus | null>,
   list: HTMLUListElement | null,
+  selector: string,
   count: number
 ): void {
   const target = pending.current;
   if (target && count < target.count) {
     pending.current = null;
-    focusTitle(list, Math.min(target.index, count - 1));
+    focusItem(list, selector, Math.min(target.index, count - 1));
   }
 }
 
@@ -28,13 +36,21 @@ type RemovalFocus = readonly [
   (index: number) => void
 ];
 
+/**
+ * After an item is removed, focus moves to the item that took its place,
+ * or to `fallback` when it was the last one.
+ */
 export function useRemovalFocus(
   count: number,
-  fallback: () => void
+  fallback: () => void,
+  selector: string = TITLE_SELECTOR
 ): RemovalFocus {
   const list = useRef<HTMLUListElement>(null);
   const pending = useRef<IRemovedFocus | null>(null);
-  useEffect(() => settleFocus(pending, list.current, count), [count]);
+  useEffect(
+    () => settleFocus(pending, list.current, selector, count),
+    [count, selector]
+  );
   const removed = (index: number): void => {
     if (count <= 1) {
       fallback();

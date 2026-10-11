@@ -97,7 +97,7 @@ function stateMessages(trans: TranslationBundle): Record<StateProblem, string> {
       'The highlight could not be found in the rendered view. Render the markdown and try again.'
     ),
     'invalid-color': trans.__(
-      'That color is not in the palette. Check Settings > Highlight > Palette.'
+      'That color is not in the palette. Check Settings > Settings Editor > Highlight.'
     ),
     'invalid-label': trans.__(
       'The note label prefix in the settings is not valid.'
@@ -117,9 +117,7 @@ function refusalMessages(
     'too-large': trans.__(
       'This text is too large or too deeply nested to analyze, so it cannot be edited here.'
     ),
-    'edit-failed': trans.__(
-      'The edit could not be applied because the document is no longer available.'
-    )
+    'edit-failed': trans.__('The edit could not be applied.')
   };
 }
 
@@ -138,4 +136,14 @@ export function problemMessage(
   problem: Problem
 ): string {
   return problemMessages(trans)[problem];
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function changedMessage(trans: TranslationBundle): string {
+  return trans.__(
+    'The document changed. Copy your note, then reopen the editor.'
+  );
 }

@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { HighlightApi } from '../api';
 import { RenderedHosts } from '../hosts';
 import { HighlightRegistry } from '../registry';
-import { ICapture, textSegment } from '../selection';
+import { ICapture } from '../selection';
+import { textSegment } from '../segments';
+import type { IHighlightChange } from '../../tokens';
 import { fakeAdapter, fakeSource } from './fakes';
 
 const hosts = new RenderedHosts(() => undefined);
@@ -58,15 +60,18 @@ describe('HighlightApi', () => {
     api.paletteChanged.connect(palette);
     api.changed.connect(changed);
     registry.updateSettings({ ...registry.settings, defaultColor: 'green' });
-    registry.emit({
-      kind: 'added',
+    const change: IHighlightChange = {
+      kind: 'note-set',
       path: 'a.md',
       text: 'x',
-      color: null,
-      note: null
-    });
-    expect(palette).toHaveBeenCalledWith(api, expect.any(Array));
-    expect(changed).toHaveBeenCalledWith(api, expect.anything());
+      color: 'green',
+      note: 'why **x** matters'
+    };
+    registry.emit(change);
+    expect(palette).toHaveBeenCalledTimes(1);
+    expect(palette).toHaveBeenCalledWith(api, registry.palette);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledWith(api, change);
   });
 
   it('stops forwarding once disposed', () => {
@@ -76,5 +81,20 @@ describe('HighlightApi', () => {
     api.dispose();
     registry.updateSettings({ ...registry.settings, defaultColor: 'green' });
     expect(palette).not.toHaveBeenCalled();
+  });
+
+  it('keeps its never throws contract for hostile documents', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const adapter = fakeAdapter([fakeSource('==x==')]);
+    adapter.sources = () => {
+      throw new Error('disposed');
+    };
+    const adapters = new Map([[adapter.widget, adapter]]);
+    const { api } = create(adapters, () => {
+      throw new Error('capture crashed');
+    });
+    expect(api.highlightsOf(adapter.widget)).toEqual([]);
+    expect(api.currentSelection()).toBeNull();
+    quiet.mockRestore();
   });
 });

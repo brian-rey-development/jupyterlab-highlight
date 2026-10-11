@@ -14,11 +14,18 @@ import type { IMarkdownSource } from './sources';
 export interface IStep {
   readonly segment: ISegment;
   readonly plan: (analysis: IAnalysis, options: IPlanOptions) => PlanResult;
+  /**
+   * The plan removes text on purpose, so its render cannot match the
+   * original. The core has already compared its structure.
+   */
+  readonly removesText?: boolean;
 }
 
 export interface IPlanned {
   readonly segment: ISegment;
   readonly result: Extract<PlanResult, { ok: true }>;
+  /** Analysis of `result.source`, already computed while verifying it. */
+  readonly after: IAnalysis;
 }
 
 export function shifted(edits: readonly IEdit[], offset: number): IEdit[] {
@@ -57,11 +64,6 @@ export function highlightStep(segment: ISegment, color: string): IStep {
   };
 }
 
-export function hasNote(
-  segment: ISegment,
-  indices: readonly number[]
-): boolean {
-  return indices.some(
-    i => (segment.analysis.highlights[i]?.note ?? null) !== null
-  );
+export function hasNoteLink(analysis: IAnalysis, index: number): boolean {
+  return (analysis.highlights[index]?.note ?? null) !== null;
 }

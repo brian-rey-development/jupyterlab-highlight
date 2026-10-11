@@ -1,18 +1,18 @@
-import { Notification } from '@jupyterlab/apputils';
 import type { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import type { TranslationBundle } from '@jupyterlab/translation';
 import type { IAnalysis, IPlanOptions } from '../core';
 import type { IHighlightChange } from '../tokens';
-import { tryAnalysisFor } from './analysis';
-import { EXTENSION_ID, NOTIFICATION_MS } from './constants';
-import type { Problem } from './messages';
+import { AnalysisCache } from './analysis';
+import { publicChange } from './change-event';
+import { commitPlanned } from './commit';
+import { EXTENSION_ID } from './constants';
+import { errorText, Problem } from './messages';
 import { refusalOf } from './refusal';
 import { renderVerdict } from './render-guard';
+import { saveInBackground } from './saving';
 import type { ISettingsSource } from './settings';
 import type { IDocumentAdapter } from './sources';
-import { IPlanned, isCurrent, IStep, shifted } from './steps';
-
-export const SAVE_TIMEOUT_MS = 15_000;
+import { IPlanned, isCurrent, IStep } from './steps';
 
 const SKIPPABLE: readonly Problem[] = [
   'outside-text',
@@ -33,13 +33,15 @@ export interface IRunOptions {
 export interface IPipelineDeps extends ISettingsSource {
   readonly rendermime: Pick<IRenderMimeRegistry, 'markdownParser'>;
   readonly trans: TranslationBundle;
+  /** Shared with the renderer so a verified plan is not analyzed twice. */
+  readonly analyses?: AnalysisCache;
   emit(change: IHighlightChange): void;
   notify(problem: Problem): void;
 }
 
 type Outcome = 'applied' | 'unchanged' | 'failed';
 
-export function failureProblem(error: unknown): Problem {
+function failureProblem(error: unknown): Problem {
   return error instanceof RangeError ? 'too-large' : 'edit-failed';
 }
 
@@ -47,16 +49,8 @@ export function reportFailure(
   error: unknown,
   notify: (problem: Problem) => void
 ): void {
-  console.error(`${EXTENSION_ID}: the edit failed.`, error);
+  console.error(`${EXTENSION_ID}: the edit failed: ${errorText(error)}`, error);
   notify(failureProblem(error));
-}
-
-function timeout(ms: number): [Promise<'timeout'>, () => void] {
-  let id: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<'timeout'>(resolve => {
-    id = setTimeout(() => resolve('timeout'), ms);
-  });
-  return [expired, () => clearTimeout(id)];
 }
 
 function nothingToDo(skipped: readonly Problem[]): Problem {
@@ -71,14 +65,17 @@ function nothingToDo(skipped: readonly Problem[]): Problem {
  * refused as stale instead of applied on top of it.
  */
 export class EditPipeline {
-  private readonly _queues = new WeakMap<IDocumentAdapter, Promise<unknown>>();
+  private readonly _queues = new WeakMap<IDocumentAdapter, Promise<Outcome>>();
+  private readonly _analyses: AnalysisCache;
 
-  constructor(private readonly _deps: IPipelineDeps) {}
+  constructor(private readonly _deps: IPipelineDeps) {
+    this._analyses = _deps.analyses ?? new AnalysisCache();
+  }
 
   /**
-   * Resolves true when the edit is in the document, even if saving failed.
-   * The save runs after the queue slot is released, so a stalled server
-   * cannot hold up later edits.
+   * Resolves true as soon as the edit is in the document. Saving runs
+   * afterwards on its own and reports its own outcome, so a stalled server
+   * neither keeps the editor busy nor holds up later edits.
    */
   async run(
     adapter: IDocumentAdapter,
@@ -88,22 +85,24 @@ export class EditPipeline {
     const outcome = await this._enqueue(adapter, () =>
       this._edit(adapter, steps, options)
     );
-    if (outcome === 'applied') {
-      await this._save(adapter);
+    if (outcome === 'applied' && this._shouldSave(adapter)) {
+      saveInBackground(adapter, this._deps.trans);
     }
     return outcome !== 'failed';
+  }
+
+  private _shouldSave(adapter: IDocumentAdapter): boolean {
+    return !adapter.isNotebook && this._deps.settings().saveAfterEdit;
   }
 
   private _enqueue(
     adapter: IDocumentAdapter,
     task: () => Promise<Outcome>
   ): Promise<Outcome> {
-    const previous = this._queues.get(adapter) ?? Promise.resolve();
+    const previous =
+      this._queues.get(adapter) ?? Promise.resolve<Outcome>('unchanged');
     const next = previous.then(task);
-    this._queues.set(
-      adapter,
-      next.catch(() => undefined)
-    );
+    this._queues.set(adapter, next);
     return next;
   }
 
@@ -115,8 +114,16 @@ export class EditPipeline {
     try {
       return await this._attempt(adapter, steps, options);
     } catch (error) {
-      reportFailure(error, problem => this._deps.notify(problem));
+      this._contain(error);
       return 'failed';
+    }
+  }
+
+  private _contain(error: unknown): void {
+    try {
+      reportFailure(error, problem => this._deps.notify(problem));
+    } catch (reporting) {
+      console.error(`${EXTENSION_ID}: reporting a failure failed.`, reporting);
     }
   }
 
@@ -131,11 +138,21 @@ export class EditPipeline {
     if (planned === 'unchanged' && options.quietUnchanged) {
       return 'unchanged';
     }
-    if (typeof planned === 'string') {
-      return this._fail(planned);
+    return typeof planned === 'string'
+      ? this._fail(planned)
+      : this._apply(adapter, planned);
+  }
+
+  private _apply(
+    adapter: IDocumentAdapter,
+    planned: readonly IPlanned[]
+  ): Outcome {
+    const problem = commitPlanned(adapter, planned);
+    if (problem) {
+      return this._fail(problem);
     }
-    const problem = this._commit(adapter, planned);
-    return problem ? this._fail(problem) : 'applied';
+    this._announce(adapter, planned);
+    return 'applied';
   }
 
   private _fail(problem: Problem): 'failed' {
@@ -149,26 +166,28 @@ export class EditPipeline {
   }
 
   private async _plan(step: IStep): Promise<IPlanned | Problem> {
-    if (!isCurrent(step.segment)) {
+    const { segment } = step;
+    if (!isCurrent(segment)) {
       return 'stale';
     }
-    const result = step.plan(step.segment.analysis, this._options());
+    const result = step.plan(segment.analysis, this._options());
     if (!result.ok) {
       return result.reason;
     }
-    const { analysis } = step.segment;
-    const problem = await this._renderProblem(analysis, result.source);
-    return problem ?? { segment: step.segment, result };
+    const after = this._analyses.get(result.source);
+    if (!after) {
+      return 'too-large';
+    }
+    const problem = step.removesText
+      ? null
+      : await this._renderProblem(segment.analysis, after);
+    return problem ?? { segment, result, after };
   }
 
   private async _renderProblem(
     before: IAnalysis,
-    source: string
+    after: IAnalysis
   ): Promise<Problem | null> {
-    const after = tryAnalysisFor(source);
-    if (!after) {
-      return 'too-large';
-    }
     try {
       const { markdownParser } = this._deps.rendermime;
       const verdict = await renderVerdict(markdownParser, before, after);
@@ -198,59 +217,30 @@ export class EditPipeline {
     return planned.length > 0 ? planned : nothingToDo(skipped);
   }
 
-  private _commit(
-    adapter: IDocumentAdapter,
-    planned: readonly IPlanned[]
-  ): Problem | null {
-    const sources = planned.map(p => p.segment.source);
-    const refusal = refusalOf(adapter, sources);
-    if (refusal || !planned.every(p => isCurrent(p.segment))) {
-      return refusal ?? 'stale';
-    }
-    adapter.transact(() =>
-      planned.forEach(({ segment, result }) =>
-        segment.source.apply(shifted(result.edits, segment.offset))
-      )
-    );
-    this._announce(adapter, planned);
-    return null;
-  }
-
   private _announce(
     adapter: IDocumentAdapter,
     planned: readonly IPlanned[]
   ): void {
-    planned.forEach(({ segment }) => segment.source.refresh());
-    planned
-      .flatMap(p => p.result.changes)
-      .forEach(change => this._deps.emit({ ...change, path: adapter.path }));
-  }
-
-  private async _save(adapter: IDocumentAdapter): Promise<void> {
-    if (adapter.isNotebook || !this._deps.settings().saveAfterEdit) {
-      return;
-    }
-    const [expired, cancel] = timeout(SAVE_TIMEOUT_MS);
+    const { defaultColor } = this._deps.settings();
     try {
-      const outcome = await Promise.race([adapter.save(), expired]);
-      if (outcome === 'timeout') {
-        this._saveFailed(
-          this._deps.trans.__('The server did not answer in time.')
-        );
-      }
+      planned.forEach(({ segment }) => segment.source.refresh());
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this._saveFailed(reason);
-    } finally {
-      cancel();
+      console.error(`${EXTENSION_ID}: refreshing a view failed.`, error);
     }
+    planned
+      .flatMap(({ result, after }) =>
+        result.changes.map(change =>
+          publicChange(change, adapter.path, defaultColor, after)
+        )
+      )
+      .forEach(change => this._emit(change));
   }
 
-  private _saveFailed(reason: string): void {
-    const { trans } = this._deps;
-    Notification.error(
-      trans.__('The edit was applied but saving failed. %1', reason),
-      { autoClose: NOTIFICATION_MS }
-    );
+  private _emit(change: IHighlightChange): void {
+    try {
+      this._deps.emit(change);
+    } catch (error) {
+      console.error(`${EXTENSION_ID}: a change listener failed.`, error);
+    }
   }
 }

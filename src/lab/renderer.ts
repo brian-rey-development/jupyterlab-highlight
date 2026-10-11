@@ -6,7 +6,7 @@ import {
 import type { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
 import { IAnalysis, mayContainSyntax, renderSource } from '../core';
-import { tryAnalysisFor } from './analysis';
+import type { AnalysisCache } from './analysis';
 import { EXTENSION_ID, MARKDOWN_MIME } from './constants';
 import type { RenderedHosts } from './hosts';
 
@@ -54,11 +54,12 @@ function transformed(
 function prepare(
   model: IRenderMime.IMimeModel,
   mimeType: string,
-  lifetime: ILifetime
+  lifetime: ILifetime,
+  analyses: AnalysisCache
 ): IPrepared {
   const source = String(model.data[mimeType] ?? '');
   try {
-    const analysis = mayContainSyntax(source) ? tryAnalysisFor(source) : null;
+    const analysis = mayContainSyntax(source) ? analyses.get(source) : null;
     return {
       source,
       analysis,
@@ -102,7 +103,7 @@ class HighlightedMarkdown extends RenderedMarkdown {
       source,
       analysis,
       model: next
-    } = prepare(model, this.mimeType, this._lifetime);
+    } = prepare(model, this.mimeType, this._lifetime, this._hosts.analyses);
     await super.render(next);
     this._hosts.record(this.node, source, analysis);
   }

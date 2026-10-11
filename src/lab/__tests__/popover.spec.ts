@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PALETTE } from '../../core';
 import { HighlightActions } from '../actions';
 import { NotePopover } from '../popover';
-import { ICapture, textSegment } from '../selection';
+import { ICapture } from '../selection';
+import { textSegment } from '../segments';
 import { DEFAULT_SETTINGS } from '../settings';
 import { NOTED, NOTED_HTML, press, renderedDoc } from './ui-fixtures';
 
@@ -149,6 +150,9 @@ describe('NotePopover for a highlight', () => {
     click('Save');
     expect(field().readOnly).toBe(true);
     expect(dialog()?.getAttribute('aria-busy')).toBe('true');
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe(
+      'Saving...'
+    );
     release(true);
     await vi.waitFor(() => expect(dialog()).toBeNull());
   });
@@ -215,6 +219,35 @@ describe('NotePopover for a highlight', () => {
     window.dispatchEvent(new Event('resize'));
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(mark);
+  });
+
+  it('restores focus without scrolling when its anchor leaves the view', () => {
+    const doc = setup();
+    const [mark] = doc.marks();
+    const focus = vi.spyOn(mark, 'focus');
+    doc.popover.openMark(doc.adapter, mark);
+    mark.blur();
+    window.dispatchEvent(new Event('resize'));
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('lists the links of the note as real anchors', () => {
+    const text = '==a==[^hl-1] plain\n\n[^hl-1]: see [docs](https://a.dev/x)\n';
+    const doc = setup(text, NOTED_HTML);
+    doc.popover.openMark(doc.adapter, doc.marks()[0]);
+    const anchors = document.querySelectorAll<HTMLAnchorElement>(
+      '.jp-hl-Popover-links a'
+    );
+    expect(anchors).toHaveLength(1);
+    expect(anchors[0].href).toBe('https://a.dev/x');
+    expect(anchors[0].rel).toBe('noopener noreferrer');
+  });
+
+  it('shows no link list for a note without links', () => {
+    const doc = setup();
+    doc.popover.openMark(doc.adapter, doc.marks()[0]);
+    const group = document.querySelector<HTMLElement>('.jp-hl-Popover-links');
+    expect(group?.hidden).toBe(true);
   });
 
   it('closes when disposed', () => {

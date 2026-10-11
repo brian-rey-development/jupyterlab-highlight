@@ -3,18 +3,10 @@ import { IDisposable } from '@lumino/disposable';
 import type { IPaletteEntry } from '../core';
 import { ATTENTION_DURATION_MS, Classes } from './constants';
 import { keyIntent } from './keys';
-import { isIdle } from './mark-refocus';
-import { assembleParts } from './popover-parts';
+import { assembleParts, IViewHandlers } from './popover-parts';
 import { SwatchGroup } from './popover-swatches';
 import { Timer } from './timer';
-import { focusSoon } from './ui';
-
-export interface IViewHandlers {
-  save(): void;
-  remove(): void;
-  cancel(): void;
-  pick(color: string): void;
-}
+import { focusSoon, isIdle } from './ui';
 
 export interface IViewOptions {
   readonly trans: TranslationBundle;
@@ -32,6 +24,7 @@ export class PopoverView implements IDisposable {
   private readonly _confirm: HTMLElement;
   private readonly _confirmButtons: HTMLButtonElement[];
   private readonly _notice: HTMLElement;
+  private readonly _status: HTMLElement;
   private readonly _guarded: HTMLButtonElement[];
   private readonly _timer = new Timer();
   private _discard: (() => void) | null = null;
@@ -51,6 +44,7 @@ export class PopoverView implements IDisposable {
     this._confirm = parts.confirm.box;
     this._confirmButtons = parts.confirm.buttons;
     this._notice = parts.notice;
+    this._status = parts.status;
     this._guarded = parts.actions;
     this._color = _options.color;
     this.root.addEventListener('keydown', event => this._onKeyDown(event));
@@ -100,6 +94,7 @@ export class PopoverView implements IDisposable {
     this._field.readOnly = busy;
     this._swatches.setDisabled(busy);
     this.root.setAttribute('aria-busy', String(busy));
+    this._status.textContent = busy ? this._options.trans.__('Saving...') : '';
     if (!busy && isIdle()) {
       this.focus();
     }

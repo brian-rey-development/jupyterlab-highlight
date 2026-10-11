@@ -1,4 +1,8 @@
 import { IDisposable } from '@lumino/disposable';
+import {
+  REFOCUS_AFTER_REMOVE_OFFSETS,
+  REFOCUS_SAME_OFFSETS
+} from './constants';
 import { boxOf, firstBox, IBox } from './geometry';
 import { MarkRefocus } from './mark-refocus';
 import { neighbourAddresses } from './marks';
@@ -26,10 +30,7 @@ import { IViewOptions, PopoverView } from './popover-view';
 import { capture, ICapture, noteTarget } from './selection';
 import type { IPaletteSource, ISettingsSource } from './settings';
 import type { IDocumentAdapter } from './sources';
-import {
-  REFOCUS_AFTER_REMOVE_OFFSETS,
-  REFOCUS_SAME_OFFSETS
-} from './ui-constants';
+import { focusQuietly } from './ui';
 
 export interface IPopoverDeps
   extends ICommitDeps, IPaletteSource, ISettingsSource {}
@@ -86,7 +87,7 @@ export class NotePopover implements IDisposable {
     }
     open.cleanup.dispose();
     if (restoreFocus && open.restore?.isConnected) {
-      open.restore.focus();
+      focusQuietly(open.restore, true);
     }
   }
 

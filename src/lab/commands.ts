@@ -17,7 +17,9 @@ import { Problem, problemMessage } from './messages';
 import type { NotePopover } from './popover';
 import type { HighlightRegistry } from './registry';
 import { refusalOf } from './refusal';
+import { safely } from './safely';
 import { ICapture, noteTarget } from './selection';
+import { hasNoteLink } from './steps';
 
 export interface ICommandDeps extends IExportCommandDeps {
   readonly app: Pick<JupyterFrontEnd, 'commands'>;
@@ -27,7 +29,7 @@ export interface ICommandDeps extends IExportCommandDeps {
     HighlightActions,
     'highlight' | 'remove' | 'notify' | 'notifyFailure'
   >;
-  readonly popover: Pick<NotePopover, 'openMark' | 'openPending'>;
+  readonly popover: Pick<NotePopover, 'openPending'>;
   readonly palette: ICommandPalette | null;
 }
 
@@ -52,9 +54,7 @@ function touchesHighlight(capture: ICapture | null): boolean {
 function touchesNote(capture: ICapture | null): boolean {
   return (
     isUsable(capture) &&
-    capture.segments.some(s =>
-      s.touched.some(i => s.analysis.highlights[i]?.note)
-    )
+    capture.segments.some(s => s.touched.some(i => hasNoteLink(s.analysis, i)))
   );
 }
 
@@ -95,17 +95,20 @@ async function guarded(
 }
 
 function caption(deps: ICommandDeps, usual: string): string {
-  const reason = unusableReason(deps.captures.active());
-  return reason ? problemMessage(deps.trans, reason) : usual;
+  return safely(() => {
+    const reason = unusableReason(deps.captures.active());
+    return reason ? problemMessage(deps.trans, reason) : usual;
+  }, usual);
 }
 
 function highlightCommand(deps: ICommandDeps): CommandOptions {
   const { trans, actions, captures } = deps;
+  const highlightLabel = trans.__('Highlight Selection');
   return {
-    label: args => colorLabel(deps, args),
+    label: args => safely(() => colorLabel(deps, args), highlightLabel),
     caption: () => caption(deps, trans.__('Highlight the selected text')),
-    isVisible: () => captures.active() !== null,
-    isEnabled: () => isUsable(captures.active()),
+    isVisible: () => safely(() => captures.active() !== null, false),
+    isEnabled: () => safely(() => isUsable(captures.active()), false),
     execute: args =>
       guarded(deps, async () => {
         const capture = captures.take();
@@ -118,27 +121,6 @@ function highlightCommand(deps: ICommandDeps): CommandOptions {
   };
 }
 
-function editedMark(deps: ICommandDeps, capture: ICapture): HTMLElement | null {
-  const [segment] = capture.segments;
-  const host = segment?.source.host();
-  const state = host ? deps.hosts.get(host) : undefined;
-  return state?.marks[segment.touched[0]] ?? null;
-}
-
-function openTarget(deps: ICommandDeps, capture: ICapture): void {
-  const target = noteTarget(capture);
-  if (target === 'conflict') {
-    deps.actions.notify('conflicting-notes');
-    return;
-  }
-  const mark = target === 'edit-mark' ? editedMark(deps, capture) : null;
-  if (mark) {
-    deps.popover.openMark(capture.adapter, mark);
-    return;
-  }
-  deps.popover.openPending(capture);
-}
-
 function openNote(deps: ICommandDeps, capture: ICapture | null): void {
   if (!capture) {
     deps.actions.notify('no-selection');
@@ -148,27 +130,28 @@ function openNote(deps: ICommandDeps, capture: ICapture | null): void {
     deps.actions.notify(capture.failure);
     return;
   }
-  openTarget(deps, capture);
+  deps.popover.openPending(capture);
 }
 
 function addNoteCommand(deps: ICommandDeps): CommandOptions {
   const { trans, captures } = deps;
   return {
     label: () =>
-      editsExistingNote(captures.active())
+      safely(() => editsExistingNote(captures.active()), false)
         ? trans.__('Edit Note')
         : trans.__('Add Note'),
     caption: () =>
       caption(deps, trans.__('Add or edit the note of a highlight')),
-    isVisible: () => captures.active() !== null,
-    isEnabled: () => isUsable(captures.active()),
-    execute: () => openNote(deps, captures.take())
+    isVisible: () => safely(() => captures.active() !== null, false),
+    isEnabled: () => safely(() => isUsable(captures.active()), false),
+    execute: () => guarded(deps, async () => openNote(deps, captures.take()))
   };
 }
 
 function removeCommand(deps: ICommandDeps): CommandOptions {
   const { captures } = deps;
-  const present = (): boolean => touchesHighlight(captures.active());
+  const present = (): boolean =>
+    safely(() => touchesHighlight(captures.active()), false);
   return {
     label: deps.trans.__('Remove Highlight'),
     caption: deps.trans.__('Remove the highlight under the selection'),
@@ -227,9 +210,11 @@ export function registerCommands(deps: ICommandDeps): IDisposable {
 }
 
 export interface IPanelCommandDeps {
-  readonly app: JupyterFrontEnd;
+  readonly app: Pick<JupyterFrontEnd, 'commands'> & {
+    readonly shell: Pick<JupyterFrontEnd['shell'], 'activateById'>;
+  };
   readonly trans: TranslationBundle;
-  readonly panel: Widget;
+  readonly panel: Pick<Widget, 'id'>;
   readonly palette: ICommandPalette | null;
 }
 
@@ -241,7 +226,6 @@ export function registerPanelCommand(deps: IPanelCommandDeps): IDisposable {
       label: trans.__('Show Highlights Panel'),
       caption: trans.__('Show the list of highlights of the current document'),
       describedBy: { args: { type: 'object', properties: {} } },
-      isToggled: () => panel.isVisible,
       execute: () => app.shell.activateById(panel.id)
     })
   );

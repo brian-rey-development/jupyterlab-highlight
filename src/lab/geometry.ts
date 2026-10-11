@@ -5,7 +5,7 @@ export interface IBox {
   readonly height: number;
 }
 
-export interface IPoint {
+interface IPoint {
   readonly left: number;
   readonly top: number;
 }

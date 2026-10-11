@@ -5,6 +5,7 @@ import type { HighlightActions } from './actions';
 import type { IExporter } from './export';
 import type { RenderedHosts } from './hosts';
 import type { IPaletteSource, ISettingsSource } from './settings';
+import type { IDocumentAdapter } from './sources';
 
 export interface IPanelDeps extends IPaletteSource, ISettingsSource {
   readonly actions: HighlightActions;
@@ -12,4 +13,10 @@ export interface IPanelDeps extends IPaletteSource, ISettingsSource {
   readonly trans: TranslationBundle;
   readonly paletteChanged: ISignal<unknown, readonly IPaletteEntry[]>;
   readonly exporter: IExporter;
+}
+
+export interface IListProps {
+  readonly deps: IPanelDeps;
+  readonly adapter: IDocumentAdapter;
+  onRemoved(): void;
 }

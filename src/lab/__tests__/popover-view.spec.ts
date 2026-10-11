@@ -230,3 +230,48 @@ describe('PopoverView', () => {
     expect(stops[0].getAttribute('aria-label')).toBe('Key idea');
   });
 });
+
+describe('PopoverView saving feedback', () => {
+  it('announces Saving... while busy and clears it afterwards', () => {
+    const { view } = createView();
+    const status = view.root.querySelector('[role="status"]');
+    expect(status?.textContent).toBe('');
+    view.setBusy(true);
+    expect(status?.textContent).toBe('Saving...');
+    view.setBusy(false);
+    expect(status?.textContent).toBe('');
+  });
+
+  it('disables the confirm buttons while busy', () => {
+    const { view } = createView();
+    view.setBusy(true);
+    const confirm = view.root.querySelectorAll<HTMLButtonElement>(
+      '.jp-hl-Popover-confirm button'
+    );
+    expect(Array.from(confirm).every(b => b.disabled)).toBe(true);
+  });
+});
+
+describe('PopoverView links', () => {
+  it('lists the links of the opened note', () => {
+    const { view } = createView('see [x](https://a.dev) and <b>text</b>');
+    const group = view.root.querySelector<HTMLElement>('.jp-hl-Popover-links');
+    expect(group?.hidden).toBe(false);
+    expect(group?.getAttribute('aria-label')).toBe('Links in this note');
+    expect(group?.querySelectorAll('a')).toHaveLength(1);
+  });
+
+  it('hides the group for a note without links', () => {
+    const { view } = createView('plain');
+    const group = view.root.querySelector<HTMLElement>('.jp-hl-Popover-links');
+    expect(group?.hidden).toBe(true);
+  });
+});
+
+describe('PopoverView keys', () => {
+  it('ignores Escape while an input method is composing', () => {
+    const { view, handlers } = createView();
+    press(view, { key: 'Escape', isComposing: true });
+    expect(handlers.cancel).not.toHaveBeenCalled();
+  });
+});

@@ -41,4 +41,17 @@ describe('createMarkDecorator', () => {
     expect(mark.getAttribute('aria-label')).toBe('link text, Key idea');
     expect(mark.querySelector('a')?.hasAttribute('tabindex')).toBe(false);
   });
+
+  it('titles a mark whose note is missing', () => {
+    const html =
+      '<p><mark class="jp-hl jp-hl-default jp-hl-note-missing">a</mark></p>';
+    const [mark] = renderedDoc('==a==[^hl-1]', html, decorator).marks();
+    expect(mark.getAttribute('title')).toBe('Note missing');
+    expect(mark.getAttribute('aria-label')).toBe('a, Key idea, note missing');
+  });
+
+  it('gives no title to a mark with a note', () => {
+    const [mark] = renderedDoc(NOTED, NOTED_HTML, decorator).marks();
+    expect(mark.hasAttribute('title')).toBe(false);
+  });
 });

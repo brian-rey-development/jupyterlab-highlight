@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_ANALYZE_LENGTH } from '../../core';
-import { AnalysisCache, analysisFor, tryAnalysisFor } from '../analysis';
+import { AnalysisCache } from '../analysis';
 
 describe('AnalysisCache', () => {
   it('returns the same analysis for the same text', () => {
@@ -35,15 +35,24 @@ describe('AnalysisCache', () => {
   });
 });
 
-describe('shared analysis', () => {
+describe('getOrEmpty', () => {
   it('has no highlights for a source that is too large', () => {
+    const cache = new AnalysisCache();
     const huge = 'a'.repeat(MAX_ANALYZE_LENGTH + 1);
-    expect(tryAnalysisFor(huge)).toBeNull();
-    expect(analysisFor(huge).highlights).toEqual([]);
+    expect(cache.get(huge)).toBeNull();
+    expect(cache.getOrEmpty(huge).highlights).toEqual([]);
   });
 
-  it('shares analyses between callers', () => {
-    expect(analysisFor('==shared==')).toBe(tryAnalysisFor('==shared=='));
+  it('shares analyses with get', () => {
+    const cache = new AnalysisCache();
+    expect(cache.getOrEmpty('==shared==')).toBe(cache.get('==shared=='));
+  });
+
+  it('forgets everything on clear', () => {
+    const cache = new AnalysisCache();
+    cache.get('==a==');
+    cache.clear();
+    expect(cache.size).toBe(0);
   });
 });
 

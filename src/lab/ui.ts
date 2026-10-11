@@ -36,6 +36,31 @@ export function flash(element: HTMLElement): void {
   }, FLASH_DURATION_MS);
 }
 
+let programmaticFocus = false;
+
+/** True while `focusQuietly` runs, so listeners can tell it from the user. */
+export function isProgrammaticFocus(): boolean {
+  return programmaticFocus;
+}
+
+/** Focus without starting hover behavior such as the note preview. */
+export function focusQuietly(
+  element: HTMLElement,
+  preventScroll = false
+): void {
+  programmaticFocus = true;
+  try {
+    element.focus({ preventScroll });
+  } finally {
+    programmaticFocus = false;
+  }
+}
+
 export function focusSoon(element: HTMLElement, preventScroll = false): void {
-  runLater(() => element.focus({ preventScroll }), NEXT_TICK_MS);
+  runLater(() => focusQuietly(element, preventScroll), NEXT_TICK_MS);
+}
+
+export function isIdle(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
 }

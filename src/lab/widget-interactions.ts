@@ -8,7 +8,7 @@ import { KEYS, MARK_SELECTOR } from './constants';
 import type { RenderedHosts } from './hosts';
 import { capture, ICapture } from './selection';
 import type { IDocumentAdapter } from './sources';
-import { closestElement } from './ui';
+import { closestElement, isProgrammaticFocus } from './ui';
 
 const NOTE_MARK_SELECTOR = `${MARK_SELECTOR}.${HAS_NOTE_CLASS}`;
 const ACTIVATION_KEYS: readonly string[] = [KEYS.enter, KEYS.space];
@@ -105,6 +105,9 @@ export class WidgetInteractions implements IDisposable {
   }
 
   private _onEnter(event: Event): void {
+    if (event.type === 'focusin' && isProgrammaticFocus()) {
+      return;
+    }
     const mark = closestElement(event.target, NOTE_MARK_SELECTOR);
     if (mark) {
       this._handlers.hoverMark(this._adapter, mark);

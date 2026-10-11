@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { focusQuietly } from '../ui';
 import { WidgetInteractions } from '../widget-interactions';
 import { NOTED, NOTED_HTML, press, renderedDoc } from './ui-fixtures';
 
@@ -117,5 +118,19 @@ describe('WidgetInteractions hover and menu', () => {
     expect(interactions.isDisposed).toBe(true);
     fire(marks()[0], 'click');
     expect(handlers.openMark).not.toHaveBeenCalled();
+  });
+});
+
+describe('WidgetInteractions programmatic focus', () => {
+  it('does not start a preview when the extension moves focus itself', () => {
+    const { marks, handlers } = setup();
+    focusQuietly(marks()[0]);
+    expect(handlers.hoverMark).not.toHaveBeenCalled();
+  });
+
+  it('still starts a preview when the user focuses the mark', () => {
+    const { marks, handlers, adapter } = setup();
+    marks()[0].focus();
+    expect(handlers.hoverMark).toHaveBeenCalledWith(adapter, marks()[0]);
   });
 });

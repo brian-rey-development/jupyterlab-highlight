@@ -1,7 +1,7 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
 import { skippedNames } from './listing';
 import type { IPanelData } from './panel-data';
-import { MAX_SKIPPED_LISTED } from './ui-constants';
+import { MAX_SKIPPED_LISTED } from './constants';
 
 export function statusText(trans: TranslationBundle, data: IPanelData): string {
   if (!data.adapter) {
@@ -24,13 +24,7 @@ function moreText(
   return more > 0 ? `${names}, ${trans.__('%1 more', more)}` : names;
 }
 
-export function skippedText(
-  trans: TranslationBundle,
-  data: IPanelData
-): string {
-  if (!data.adapter?.isNotebook) {
-    return trans.__('Some content is too large to analyze and is not listed.');
-  }
+function cellsText(trans: TranslationBundle, data: IPanelData): string {
   const listed = data.skipped.slice(0, MAX_SKIPPED_LISTED);
   const names = skippedNames(
     trans,
@@ -38,8 +32,19 @@ export function skippedText(
     listed.map(index => ({ index }))
   );
   const more = data.skipped.length - listed.length;
-  return trans.__(
-    'These cells are too large to analyze and are not listed (%1).',
+  return trans._n(
+    'This cell is too large to analyze and is not listed (%2).',
+    'These cells are too large to analyze and are not listed (%2).',
+    data.skipped.length,
     moreText(trans, names, more)
   );
+}
+
+export function skippedText(
+  trans: TranslationBundle,
+  data: IPanelData
+): string {
+  return data.adapter?.isNotebook
+    ? cellsText(trans, data)
+    : trans.__('Some content is too large to analyze and is not listed.');
 }

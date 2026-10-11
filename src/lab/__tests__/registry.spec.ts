@@ -36,7 +36,10 @@ describe('HighlightRegistry palette', () => {
     const listener = vi.fn();
     registry.paletteChanged.connect(listener);
     registry.addColor(CUSTOM).dispose();
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener.mock.calls).toEqual([
+      [registry, [...DEFAULT_PALETTE, CUSTOM]],
+      [registry, DEFAULT_PALETTE]
+    ]);
     expect(registry.palette).toEqual(DEFAULT_PALETTE);
   });
 
@@ -174,5 +177,22 @@ describe('HighlightRegistry shadow warnings', () => {
     registry.updateSettings({ ...DEFAULT_SETTINGS, palette, tooltipDelay: 20 });
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe('HighlightRegistry changes', () => {
+  it('hands the exact change to listeners', () => {
+    const registry = create();
+    const listener = vi.fn();
+    registry.changed.connect(listener);
+    const change = {
+      kind: 'recolored',
+      path: 'a.md',
+      text: 'x',
+      color: 'green',
+      note: null
+    } as const;
+    registry.emit(change);
+    expect(listener.mock.calls).toEqual([[registry, change]]);
   });
 });

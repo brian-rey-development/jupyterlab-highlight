@@ -1,12 +1,7 @@
 import type { TranslationBundle } from '@jupyterlab/translation';
 import { COLOR_CLASS_PREFIX, IPaletteEntry } from '../core';
-import { Classes, KEYS } from './constants';
+import { Classes, EDGE_KEYS, KEYS } from './constants';
 import { create } from './ui';
-import {
-  EDGE_KEYS,
-  SWATCH_COLUMN_CLASS,
-  SWATCH_LABEL_CLASS
-} from './ui-constants';
 
 const STEP_BY_KEY: Readonly<Record<string, number>> = {
   [KEYS.arrowRight]: 1,
@@ -41,7 +36,7 @@ function buildGroup(label: string): HTMLElement {
 }
 
 function buildCaption(): HTMLElement {
-  return create('span', SWATCH_LABEL_CLASS, { 'aria-live': 'polite' });
+  return create('span', Classes.popoverSwatchLabel, { 'aria-live': 'polite' });
 }
 
 function targetName(
@@ -85,7 +80,7 @@ export class SwatchGroup {
     );
     this._group.addEventListener('keydown', event => this._onKeyDown(event));
     this._group.append(...this._buttons.values());
-    this.element = create('div', SWATCH_COLUMN_CLASS);
+    this.element = create('div', Classes.popoverColors);
     this.element.append(this._group, this._caption);
   }
 

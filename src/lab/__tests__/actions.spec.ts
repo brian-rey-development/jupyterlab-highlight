@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HighlightActions } from '../actions';
 import { RenderedHosts } from '../hosts';
 import { DEFAULT_SETTINGS } from '../settings';
-import { ICapture, ISegment, textSegment } from '../selection';
+import { ICapture } from '../selection';
+import { ISegment, textSegment } from '../segments';
 import { fakeAdapter, fakeSource, IFakeSource } from './fakes';
 
 const mocks = vi.hoisted(() => ({
@@ -330,6 +331,20 @@ describe('HighlightActions render check', () => {
     );
   });
 
+  it('deletes an orphan note although its text no longer renders', async () => {
+    const source = fakeSource('==a==\n\n[^hl-8]: lost\n');
+    let calls = 0;
+    const parser: IRenderMime.IMarkdownParser = {
+      render: async () => `render ${(calls += 1)}`
+    };
+    const { actions } = create(DEFAULT_SETTINGS, parser);
+    const adapter = fakeAdapter([source]);
+    const segment = textSegment(source, hosts);
+    expect(await actions.deleteDefinition(adapter, segment, 'hl-8')).toBe(true);
+    expect(source.value).toBe('==a==\n');
+    expect(calls).toBe(0);
+  });
+
   it('reports a parser failure as its own problem', async () => {
     const error = vi
       .spyOn(console, 'error')
@@ -434,4 +449,180 @@ describe('HighlightActions notes', () => {
       expect.objectContaining({ defaultButton: 0 })
     );
   });
+});
+
+describe('change events', () => {
+  const quiet = { ...DEFAULT_SETTINGS, confirmRemoveWithNote: false };
+
+  function touching(source: IFakeSource, index: number): ISegment {
+    return { ...textSegment(source, hosts), touched: [index] };
+  }
+
+  it('reports a new highlight with its explicit color', async () => {
+    const source = fakeSource('hello world');
+    const { actions, emit } = create();
+    await actions.highlight(
+      captureOf(fakeAdapter([source]), [selecting(source, 'hello')]),
+      'green'
+    );
+    expect(emit.mock.calls).toEqual([
+      [
+        {
+          kind: 'added',
+          path: 'notes/doc.md',
+          text: 'hello',
+          color: 'green',
+          note: null
+        }
+      ]
+    ]);
+  });
+
+  it('resolves the default color of an unprefixed highlight', async () => {
+    const source = fakeSource('hello world');
+    const { actions, emit } = create();
+    await actions.highlight(
+      captureOf(fakeAdapter([source]), [selecting(source, 'hello')]),
+      DEFAULT_SETTINGS.defaultColor
+    );
+    expect(source.value).toBe('==hello== world');
+    expect(emit).toHaveBeenCalledWith({
+      kind: 'added',
+      path: 'notes/doc.md',
+      text: 'hello',
+      color: DEFAULT_SETTINGS.defaultColor,
+      note: null
+    });
+  });
+
+  it('reports the note as markdown, not as a footnote identifier', async () => {
+    const source = fakeSource('==hello== world');
+    const { actions, emit } = create();
+    await actions.setNote(
+      fakeAdapter([source]),
+      touching(source, 0),
+      0,
+      'a **bold** note'
+    );
+    expect(emit.mock.calls).toEqual([
+      [
+        {
+          kind: 'note-set',
+          path: 'notes/doc.md',
+          text: 'hello',
+          color: DEFAULT_SETTINGS.defaultColor,
+          note: 'a **bold** note'
+        }
+      ]
+    ]);
+  });
+
+  it('reports a removed highlight without its note', async () => {
+    const source = fakeSource('==blue:hello==[^hl-1]\n\n[^hl-1]: kept\n');
+    const { actions, emit } = create(quiet);
+    await actions.removeAt(fakeAdapter([source]), touching(source, 0), 0);
+    expect(emit.mock.calls).toEqual([
+      [
+        {
+          kind: 'removed',
+          path: 'notes/doc.md',
+          text: 'hello',
+          color: 'blue',
+          note: null
+        }
+      ]
+    ]);
+  });
+
+  it('reports a note removal with the highlight color and no note', async () => {
+    const source = fakeSource('==blue:hello==[^hl-1]\n\n[^hl-1]: kept\n');
+    const { actions, emit } = create(quiet);
+    await actions.setNote(fakeAdapter([source]), touching(source, 0), 0, '');
+    expect(source.value).toBe('==blue:hello==\n');
+    expect(emit).toHaveBeenCalledWith({
+      kind: 'note-removed',
+      path: 'notes/doc.md',
+      text: 'hello',
+      color: 'blue',
+      note: null
+    });
+  });
+
+  it('reports a recolor together with the note it keeps', async () => {
+    const source = fakeSource('==blue:hello==[^hl-1]\n\n[^hl-1]: kept\n');
+    const { actions, emit } = create();
+    await actions.recolor(
+      fakeAdapter([source]),
+      touching(source, 0),
+      0,
+      'green'
+    );
+    expect(emit).toHaveBeenCalledWith({
+      kind: 'recolored',
+      path: 'notes/doc.md',
+      text: 'hello',
+      color: 'green',
+      note: 'kept'
+    });
+  });
+
+  it('keeps the edit applied when a listener throws', async () => {
+    const source = fakeSource('hello world');
+    const { actions, emit } = create();
+    emit.mockImplementation(() => {
+      throw new Error('listener');
+    });
+    const quietLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const done = await actions.highlight(
+      captureOf(fakeAdapter([source]), [selecting(source, 'hello')]),
+      'green'
+    );
+    quietLog.mockRestore();
+    expect(done).toBe(true);
+    expect(source.value).toBe('==green:hello== world');
+  });
+});
+
+describe('confirmation wording', () => {
+  beforeEach(() =>
+    mocks.showDialog.mockResolvedValue({ button: { accept: true } })
+  );
+
+  function bodyOfLastDialog(): string {
+    return mocks.showDialog.mock.calls[0][0].body;
+  }
+
+  it('promises no undo for a file, which the viewer cannot do', async () => {
+    const { actions } = create();
+    await actions.confirmDeleteNote(fakeAdapter([fakeSource('x')]));
+    expect(bodyOfLastDialog()).toBe('The note will be deleted.');
+  });
+
+  it('promises no undo when the document is unknown', async () => {
+    const { actions } = create();
+    await actions.confirmDeleteNote();
+    expect(bodyOfLastDialog()).not.toContain('undo');
+  });
+
+  it('keeps the undo hint for notebooks', async () => {
+    const { actions } = create();
+    const notebook = fakeAdapter([fakeSource('x', 0, true)], {
+      isNotebook: true
+    });
+    await actions.confirmDeleteNote(notebook);
+    expect(bodyOfLastDialog()).toContain('You can undo this');
+  });
+
+  it('words the removal of a noted highlight per document type', async () => {
+    const source = fakeSource('==a==[^hl-1]\n\n[^hl-1]: n\n');
+    const { actions } = create();
+    await actions.removeAt(fakeAdapter([source]), touchingAt(source), 0);
+    expect(bodyOfLastDialog()).toBe(
+      'The note attached to this highlight will be deleted too.'
+    );
+  });
+
+  function touchingAt(source: IFakeSource): ISegment {
+    return { ...textSegment(source, hosts), touched: [0] };
+  }
 });

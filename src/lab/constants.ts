@@ -43,7 +43,15 @@ export const Classes = {
   panelEditor: 'jp-hl-Panel-editor',
   panelButtons: 'jp-hl-Panel-buttons',
   panelEmpty: 'jp-hl-Panel-empty',
-  panelSection: 'jp-hl-Panel-section'
+  panelSection: 'jp-hl-Panel-section',
+  panelLinks: 'jp-hl-Panel-links',
+  panelBadge: 'jp-hl-Panel-badge',
+  panelDocument: 'jp-hl-Panel-document',
+  popoverSwatchLabel: 'jp-hl-Popover-swatchLabel',
+  popoverColors: 'jp-hl-Popover-colors',
+  popoverNotice: 'jp-hl-Popover-notice',
+  popoverLinks: 'jp-hl-Popover-links',
+  popoverStatus: 'jp-hl-Popover-status'
 } as const;
 
 export const MARK_SELECTOR = `mark.${Classes.mark}`;
@@ -70,3 +78,10 @@ export const ATTENTION_DURATION_MS = 600;
 export const PANEL_REFRESH_MS = 250;
 export const TOOLTIP_GRACE_MS = 200;
 export const REFOCUS_WINDOW_MS = 1500;
+export const REFOCUS_SAME_OFFSETS: readonly number[] = [0];
+export const REFOCUS_AFTER_REMOVE_OFFSETS: readonly number[] = [0, -1];
+export const EDGE_KEYS = { home: 'Home', end: 'End' } as const;
+export const SEGMENT_CACHE_MAX_ENTRIES = 2048;
+export const SEGMENT_CACHE_MAX_CHARS = 1_000_000;
+export const MAX_SKIPPED_LISTED = 8;
+export const MAX_ORPHAN_NAME_CHARS = 40;

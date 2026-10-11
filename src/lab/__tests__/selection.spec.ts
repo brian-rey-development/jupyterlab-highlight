@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_ANALYZE_LENGTH } from '../../core';
 import { RenderedHosts } from '../hosts';
-import {
-  capture,
-  ICapture,
-  noteTarget,
-  segmentOrNull,
-  textSegment
-} from '../selection';
+import { capture, ICapture, noteTarget } from '../selection';
+import { segmentOrNull, textSegment } from '../segments';
 import type { IMarkdownSource } from '../sources';
 import { fakeAdapter, fakeSource } from './fakes';
 

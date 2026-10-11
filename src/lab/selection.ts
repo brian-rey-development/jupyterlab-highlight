@@ -6,9 +6,7 @@ import { markTarget } from './marks';
 import type { CaptureFailure } from './messages';
 import { ISegment, offsetIn } from './segments';
 import type { IDocumentAdapter, IMarkdownSource } from './sources';
-
-export { offsetIn, segmentOrNull, textSegment } from './segments';
-export type { ISegment } from './segments';
+import { hasNoteLink } from './steps';
 
 export interface ICapture {
   readonly adapter: IDocumentAdapter;
@@ -25,7 +23,7 @@ const MIN_NOTES_FOR_CONFLICT = 2;
 function noteCount(capture: ICapture): number {
   return capture.segments.reduce(
     (total, s) =>
-      total + s.touched.filter(i => s.analysis.highlights[i]?.note).length,
+      total + s.touched.filter(i => hasNoteLink(s.analysis, i)).length,
     0
   );
 }

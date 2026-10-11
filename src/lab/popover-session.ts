@@ -5,7 +5,8 @@ import { noteOf } from './listing';
 import type { Problem } from './messages';
 import { resolveLive } from './note-save';
 import type { PopoverView } from './popover-view';
-import type { ICapture, ISegment } from './selection';
+import type { ICapture } from './selection';
+import type { ISegment } from './segments';
 import type { IDocumentAdapter } from './sources';
 import { isCurrent } from './steps';
 

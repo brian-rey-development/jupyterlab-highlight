@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PATTERNS, sanitizePalette } from '../../core';
 import { CommandIds, TRANSLATION_DOMAIN } from '../constants';
-import { DEFAULT_SETTINGS, IHighlightSettings } from '../settings';
+import {
+  DEFAULT_SETTINGS,
+  IHighlightSettings,
+  readSettings
+} from '../settings';
 
 interface IShortcut {
   command: string;
@@ -114,6 +118,23 @@ const COLORS = [
   'transparent'
 ];
 
+const PREFIXES = [
+  '',
+  'hl-',
+  'n_',
+  '-bad',
+  '_bad',
+  'with space',
+  'dot.',
+  'caret^',
+  'é',
+  'a'.repeat(58),
+  'a'.repeat(59),
+  'a'.repeat(60),
+  'a'.repeat(63),
+  'a'.repeat(64)
+];
+
 const schemaPath = resolve(__dirname, '../../../schema/plugin.json');
 const schema = parseSchema(readFileSync(schemaPath, 'utf8'));
 const ajv = new Ajv({ strict: false });
@@ -151,8 +172,20 @@ describe('settings schema', () => {
     expect(validate({ tooltipDelay: 5001 })).toBe(false);
     expect(validate({ tooltipDelay: -1 })).toBe(false);
     expect(validate({ notePrefix: '-bad' })).toBe(false);
-    expect(validate({ notePrefix: 'a'.repeat(63) })).toBe(true);
-    expect(validate({ notePrefix: 'a'.repeat(64) })).toBe(false);
+    expect(validate({ notePrefix: 'a'.repeat(59) })).toBe(true);
+    expect(validate({ notePrefix: 'a'.repeat(60) })).toBe(false);
+  });
+
+  it('accepts the same note prefixes as the settings reader', () => {
+    const validate = ajv.compile(schema);
+    const kept = (notePrefix: string): boolean =>
+      readSettings({ composite: { notePrefix } }).notePrefix === notePrefix;
+    for (const notePrefix of PREFIXES) {
+      expect([notePrefix, validate({ notePrefix })]).toEqual([
+        notePrefix,
+        kept(notePrefix)
+      ]);
+    }
   });
 
   it('offers exactly the underline patterns of the core', () => {

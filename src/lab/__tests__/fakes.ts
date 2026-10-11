@@ -1,7 +1,8 @@
 import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
-import { applyEdits, IEdit } from '../../core';
+import type { IEdit } from '../../core';
 import type { IDocumentAdapter, IMarkdownSource } from '../sources';
+import { ITextModel, textSource } from '../text-source';
 
 export interface IFakeSource extends IMarkdownSource {
   value: string;
@@ -17,9 +18,18 @@ export interface IFakeAdapterOptions {
   readonly save?: () => Promise<void>;
 }
 
-function applyFake(source: IFakeSource, edits: readonly IEdit[]): void {
-  source.applied.push(edits);
-  source.value = applyEdits(source.value, [...edits]);
+function memoryModel(state: { value: string; editable: boolean }): ITextModel {
+  return {
+    getSource: () => state.value,
+    updateSource: (start, end, value = '') => {
+      if (!state.editable) {
+        throw new Error('the source is not editable');
+      }
+      state.value =
+        state.value.slice(0, start) + value + state.value.slice(end);
+    },
+    transact: fn => fn()
+  };
 }
 
 export function fakeSource(
@@ -27,21 +37,43 @@ export function fakeSource(
   index = 0,
   isCell = false
 ): IFakeSource {
-  const source: IFakeSource = {
-    value: text,
-    alive: true,
-    editable: true,
-    applied: [],
+  const state = { value: text, alive: true, editable: true };
+  const applied: (readonly IEdit[])[] = [];
+  const real = textSource({
     index,
     isCell,
-    text: () => source.value,
-    isAlive: () => source.alive,
-    isEditable: () => source.editable,
+    model: memoryModel(state),
+    isAlive: () => state.alive,
+    isEditable: () => state.editable,
     host: () => null,
-    apply: edits => applyFake(source, edits),
     refresh: () => undefined
+  });
+  return {
+    ...real,
+    applied,
+    apply: edits => {
+      applied.push(edits);
+      real.apply(edits);
+    },
+    get value() {
+      return state.value;
+    },
+    set value(next: string) {
+      state.value = next;
+    },
+    get alive() {
+      return state.alive;
+    },
+    set alive(next: boolean) {
+      state.alive = next;
+    },
+    get editable() {
+      return state.editable;
+    },
+    set editable(next: boolean) {
+      state.editable = next;
+    }
   };
-  return source;
 }
 
 class FakeAdapter implements IDocumentAdapter {
@@ -71,7 +103,12 @@ class FakeAdapter implements IDocumentAdapter {
   }
 
   sourceOfNode(node: Node): IMarkdownSource | null {
-    return this._sources.find(s => s.host()?.contains(node)) ?? null;
+    if (this.isNotebook) {
+      return this._sources.find(s => s.host()?.contains(node)) ?? null;
+    }
+    const inside = this.widget.node.contains(node);
+    const hosted = this._sources.find(s => s.host()?.contains(node));
+    return hosted ?? (inside ? (this._sources[0] ?? null) : null);
   }
 
   transact(fn: () => void): void {

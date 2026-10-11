@@ -4,6 +4,7 @@ import { analyze } from '../../core';
 import { REFOCUS_WINDOW_MS } from '../constants';
 import { MarkRefocus } from '../mark-refocus';
 import { findMark } from '../marks';
+import { isProgrammaticFocus } from '../ui';
 import { RenderedHosts } from '../hosts';
 import { fakeAdapter, fakeSource } from './fakes';
 
@@ -49,6 +50,18 @@ describe('MarkRefocus', () => {
     render();
     expect(document.activeElement).toBe(host.querySelector('mark'));
     expect(refocus.isDisposed).toBe(true);
+  });
+
+  it('refocuses quietly so no preview starts', () => {
+    const { host, hosts, adapter, render } = setup();
+    const seen: boolean[] = [];
+    host.addEventListener('focusin', () => seen.push(isProgrammaticFocus()));
+    const refocus = new MarkRefocus(adapter, hosts, [
+      { sourceIndex: 0, index: 0 }
+    ]);
+    render();
+    expect(seen).toEqual([true]);
+    refocus.dispose();
   });
 
   it('leaves focus alone when the user moved it elsewhere', () => {
