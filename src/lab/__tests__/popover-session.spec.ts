@@ -141,9 +141,9 @@ describe('liveSession', () => {
 
   it('re-resolves a mark session on the changed source', () => {
     const open = session();
-    open.segment.source.text = () => `intro\n\n${NOTED}`;
+    open.segment.source.text = () => `${NOTED}\n\noutro`;
     const live = liveSession(hosts, open);
-    expect(live?.segment.text).toBe(`intro\n\n${NOTED}`);
+    expect(live?.segment.text).toBe(`${NOTED}\n\noutro`);
   });
 
   it('refuses a mark session whose highlight changed', () => {
@@ -159,10 +159,10 @@ describe('liveSession', () => {
     expect(liveSession(hosts, open)).toBeNull();
   });
 
-  it('keeps the second of two equal texts when only the text around changed', () => {
+  it('keeps the second of two equal texts when only the text after changed', () => {
     const twice = 'one ==foo== two ==foo== three';
     const open = session(twice, 1);
-    open.segment.source.text = () => `intro ${twice}`;
+    open.segment.source.text = () => `${twice} and more`;
     const live = liveSession(hosts, open);
     expect(live?.kind === 'mark' && live.index).toBe(1);
   });

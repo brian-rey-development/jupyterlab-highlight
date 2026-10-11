@@ -102,7 +102,7 @@ Use option A, footnote syntax, for both `.md` files and notebook cells.
   stays visible as text in JupyterLab (otherwise a one word note would turn
   into an invisible link definition), and the highlights panel lists it
   with a delete action.
-- A highlight whose reference has no definition gets a "missing note"
+- A highlight whose reference has no definition gets a "Note missing"
   marker. Writing a note for it creates the definition with the existing
   label.
 

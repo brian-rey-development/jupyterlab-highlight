@@ -20,14 +20,21 @@ describe('resolveLive', () => {
     expect(resolveLive(hosts, segment, 0)?.segment).toBe(segment);
   });
 
-  it('finds the same highlight again after an edit above it', () => {
+  it('finds the same highlight again after an edit below it', () => {
     const source = fakeSource(NOTED);
     const segment = snapshot(source);
-    source.value = `intro\n\n${NOTED}`;
+    source.value = `${NOTED}\n\noutro\n`;
     const live = resolveLive(hosts, segment, 0);
     expect(live?.segment.text).toBe(source.value);
     expect(live?.segment.touched).toEqual([0]);
     expect(live?.index).toBe(0);
+  });
+
+  it('refuses after an edit above it, since the offset moved', () => {
+    const source = fakeSource(NOTED);
+    const segment = snapshot(source);
+    source.value = `intro\n\n${NOTED}`;
+    expect(resolveLive(hosts, segment, 0)).toBeNull();
   });
 
   it('refuses when the highlight at that ordinal has other text', () => {
@@ -70,14 +77,29 @@ describe('resolveLive with repeated texts', () => {
     expect(liveAfter(TWICE, `==new== ${TWICE}`, 0)).toBeNull();
   });
 
-  it('keeps the second foo when only text around it changed', () => {
-    const live = liveAfter(TWICE, `intro. ${TWICE} and more`, 1);
+  it('keeps the second foo when only text after it changed', () => {
+    const live = liveAfter(TWICE, `${TWICE} and more`, 1);
     expect(live?.index).toBe(1);
     expect(live?.segment.touched).toEqual([1]);
   });
 
+  it('refuses the second foo when text before it changed', () => {
+    expect(liveAfter(TWICE, `intro. ${TWICE}`, 1)).toBeNull();
+  });
+
   it('keeps the first foo when the second one was removed', () => {
     expect(liveAfter(TWICE, 'one ==foo== two foo three', 0)?.index).toBe(0);
+  });
+
+  it('refuses when the markup of an earlier equal highlight went', () => {
+    expect(liveAfter(TWICE, 'one foo two ==foo== three', 1)).toBeNull();
+  });
+
+  it('refuses when equal highlights carry different notes and one was removed', () => {
+    const noted =
+      '==foo==[^hl-1] ==foo==[^hl-2] ==foo==[^hl-3]\n\n[^hl-1]: a\n\n[^hl-2]: b\n\n[^hl-3]: c\n';
+    const swapped = noted.replace('==foo==[^hl-2]', '==foo==[^hl-9]');
+    expect(liveAfter(noted, swapped, 1)).toBeNull();
   });
 
   it('refuses when the highlights before it changed their text', () => {

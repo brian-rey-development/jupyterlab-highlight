@@ -59,9 +59,6 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Timing budgets (analysis cost and batch planning)
-        run: pnpm exec vitest run --project core src/core/__tests__/cost.spec.ts src/core/__tests__/cost-acceptance.spec.ts src/core/__tests__/batch.spec.ts
-
       - name: Build the extension
         run: pnpm build:prod
 

@@ -3,7 +3,7 @@ import type { TranslationBundle } from '@jupyterlab/translation';
 import type { IAnalysis, IPlanOptions } from '../core';
 import type { IHighlightChange } from '../tokens';
 import { AnalysisCache } from './analysis';
-import { publicChange } from './change-event';
+import { publicChanges } from './change-event';
 import { commitPlanned } from './commit';
 import { EXTENSION_ID } from './constants';
 import { errorText, Problem } from './messages';
@@ -229,9 +229,7 @@ export class EditPipeline {
     }
     planned
       .flatMap(({ result, after }) =>
-        result.changes.map(change =>
-          publicChange(change, adapter.path, defaultColor, after)
-        )
+        publicChanges(result.changes, adapter.path, defaultColor, after)
       )
       .forEach(change => this._emit(change));
   }

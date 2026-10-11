@@ -174,10 +174,10 @@ describe('NotePopover for a highlight', () => {
     logged.mockRestore();
   });
 
-  it('saves against the live text when only text above it changed', async () => {
+  it('saves against the live text when only text below it changed', async () => {
     const doc = setup();
     doc.popover.openMark(doc.adapter, doc.marks()[0]);
-    doc.source.value = `intro ${NOTED}`;
+    doc.source.value = `${NOTED}\noutro\n`;
     type('second');
     click('Save');
     await vi.waitFor(() => expect(dialog()).toBeNull());

@@ -1,4 +1,4 @@
-import type { IHighlight } from '../core';
+import type { IAnalysis } from '../core';
 import type { RenderedHosts } from './hosts';
 import { ISegment, segmentOrNull } from './segments';
 import { isCurrent } from './steps';
@@ -10,22 +10,27 @@ export interface ILiveHighlight {
   readonly index: number;
 }
 
-function sameLeadingTexts(
-  before: readonly IHighlight[],
-  after: readonly IHighlight[],
-  count: number
+function isSameHighlight(
+  before: IAnalysis,
+  after: IAnalysis,
+  index: number
 ): boolean {
+  const old = before.highlights[index];
+  const live = after.highlights[index];
   return (
-    after.length >= count &&
-    before.slice(0, count).every((h, i) => h.text === after[i].text)
+    live !== undefined &&
+    live.text === old.text &&
+    live.note?.identifier === old.note?.identifier &&
+    after.source.startsWith(before.source.slice(0, old.content.end))
   );
 }
 
 /**
  * The editors keep the snapshot they opened with. When the source changed
  * since, the highlight is looked up again by ordinal and is only accepted
- * while it and every highlight before it still have the same text, so a
- * repeated text never makes a save land on a neighbour.
+ * when everything up to the end of its content is byte for byte the same,
+ * and its text and note are too. Anything weaker lets a repeated text or a
+ * swapped note send the save to a neighbour.
  */
 export function resolveLive(
   hosts: RenderedHosts,
@@ -40,9 +45,9 @@ export function resolveLive(
     return null;
   }
   const fresh = segmentOrNull(segment.source, hosts);
-  const matches =
-    fresh && sameLeadingTexts(highlights, fresh.analysis.highlights, index + 1);
-  return fresh && matches
+  const same =
+    fresh && isSameHighlight(segment.analysis, fresh.analysis, index);
+  return fresh && same
     ? { segment: { ...fresh, touched: [index] }, index }
     : null;
 }

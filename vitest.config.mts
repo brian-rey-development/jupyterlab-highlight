@@ -22,7 +22,9 @@ const COVERAGE_RUN = process.argv.some(arg => arg.startsWith('--coverage'));
 const TIMING_SPEC_FILES = [
   'src/core/__tests__/cost.spec.ts',
   'src/core/__tests__/cost-acceptance.spec.ts',
-  'src/core/__tests__/batch.spec.ts'
+  'src/core/__tests__/batch.spec.ts',
+  'src/core/__tests__/math.spec.ts',
+  'src/core/__tests__/hardening.spec.ts'
 ];
 const TIMING_SPECS = COVERAGE_RUN ? TIMING_SPEC_FILES : [];
 

@@ -54,7 +54,8 @@ export interface IHighlightChange {
   /**
    * Markdown of the note the highlight carries after the change, or null
    * when it has none, when the note was removed, or when the highlight
-   * itself was removed.
+   * itself was removed. A highlight created or recolored together with its
+   * note is a single `added` or `recolored` event that already has it.
    */
   readonly note: string | null;
 }

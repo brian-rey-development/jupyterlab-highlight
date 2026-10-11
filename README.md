@@ -72,7 +72,7 @@ The panel can copy a study sheet to the clipboard or save it next to the documen
 Saving always asks Replace existing file when the target already exists, with Cancel as the default button, and a double click opens only one dialog. A sheet written by the extension carries a marker line that does not depend on the interface language, which is how the extension recognizes its own sheets. When `<name>-highlights.md` exists but is not the sheet of this document, for example a file you wrote yourself, the sheet goes to `<name>-<ext>-highlights.md` instead, so `lecture.md` and `lecture.ipynb` never fight over one file. Any error other than a missing file while checking whether the target exists is reported and stops the save, and it is never mistaken for an absent file. A source that is too long to analyze is skipped with a visible warning, and the sheet gets a note that counts the sections left out and names them, as the document for a file or as cell numbers for a notebook. The same text appears in a warning notification.
 
 ```markdown
-# Highlights of lecture.md
+# Highlights of lecture.ipynb
 
 - ==It is stateless.== _(Key idea, cell 2)_
 
