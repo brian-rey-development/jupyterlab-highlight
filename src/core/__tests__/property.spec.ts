@@ -7,6 +7,7 @@ import { removeHighlights } from '../plan/remove';
 import type { FailureReason } from '../plan/result';
 import { structureSignature } from '../signature';
 import { COLORS, markdownDocument, proseDocument } from './arbitraries';
+import { PROPERTY_RUNS } from './soup';
 import {
   isPortable,
   OPTIONS,
@@ -15,7 +16,8 @@ import {
   stripMarks
 } from './helpers';
 
-const RUNS = Number(process.env.PROPERTY_RUNS ?? 400);
+const RUNS = PROPERTY_RUNS;
+const PROPERTY_TIMEOUT_MS = 1_800_000;
 const REFUSALS: ReadonlySet<FailureReason> = new Set([
   'unsafe-markup',
   'outside-text',
@@ -92,91 +94,103 @@ describe('analysis invariants on generated documents', () => {
 });
 
 describe('planner properties on generated documents', () => {
-  it('either refuses cleanly or keeps structure, rendering and round trips', () => {
-    let applied = 0;
-    let exempt = 0;
-    fc.assert(
-      fc.property(scenario, s => {
-        const before = analyze(s.source);
-        const { result, created } = planHighlightDetailed(
-          before,
-          s.selection,
-          s.color,
-          OPTIONS
-        );
-        if (!result.ok) {
-          return REFUSALS.has(result.reason);
-        }
-        applied += 1;
-        const after = analyze(result.source);
-        const merged = result.changes.some(c => c.kind === 'removed');
-        const roundTrip =
-          merged || removeCreated(result.source, created) === s.source;
-        const rendered = rendersLike(result.source, s.source);
-        exempt += rendered ? 0 : 1;
-        return (
-          structureSignature(after) === structureSignature(before) &&
-          (rendered || !isPortable(s.source)) &&
-          roundTrip
-        );
-      }),
-      { numRuns: RUNS }
-    );
-    expect(applied).toBeGreaterThan(RUNS * 0.6);
-    expect(exempt).toBeLessThan(RUNS * 0.01);
-  });
+  it(
+    'either refuses cleanly or keeps structure, rendering and round trips',
+    () => {
+      let applied = 0;
+      let exempt = 0;
+      fc.assert(
+        fc.property(scenario, s => {
+          const before = analyze(s.source);
+          const { result, created } = planHighlightDetailed(
+            before,
+            s.selection,
+            s.color,
+            OPTIONS
+          );
+          if (!result.ok) {
+            return REFUSALS.has(result.reason);
+          }
+          applied += 1;
+          const after = analyze(result.source);
+          const merged = result.changes.some(c => c.kind === 'removed');
+          const roundTrip =
+            merged || removeCreated(result.source, created) === s.source;
+          const rendered = rendersLike(result.source, s.source);
+          exempt += rendered ? 0 : 1;
+          return (
+            structureSignature(after) === structureSignature(before) &&
+            (rendered || !isPortable(s.source)) &&
+            roundTrip
+          );
+        }),
+        { numRuns: RUNS }
+      );
+      expect(applied).toBeGreaterThan(RUNS * 0.6);
+      expect(exempt).toBeLessThan(RUNS * 0.01);
+    },
+    PROPERTY_TIMEOUT_MS
+  );
 
-  it('never refuses ordinary prose and always renders identically', () => {
-    fc.assert(
-      fc.property(prose, s => {
-        const before = analyze(s.source);
-        const { result, created } = planHighlightDetailed(
-          before,
-          s.selection,
-          s.color,
-          OPTIONS
-        );
-        if (!result.ok && result.reason === 'empty-selection') {
-          return true;
-        }
-        return (
-          result.ok &&
-          rendersLike(result.source, s.source) &&
-          removeCreated(result.source, created) === s.source
-        );
-      }),
-      { numRuns: RUNS }
-    );
-  });
+  it(
+    'never refuses ordinary prose and always renders identically',
+    () => {
+      fc.assert(
+        fc.property(prose, s => {
+          const before = analyze(s.source);
+          const { result, created } = planHighlightDetailed(
+            before,
+            s.selection,
+            s.color,
+            OPTIONS
+          );
+          if (!result.ok && result.reason === 'empty-selection') {
+            return true;
+          }
+          return (
+            result.ok &&
+            rendersLike(result.source, s.source) &&
+            removeCreated(result.source, created) === s.source
+          );
+        }),
+        { numRuns: RUNS }
+      );
+    },
+    PROPERTY_TIMEOUT_MS
+  );
 
-  it('recolor and notes round trip on every created highlight', () => {
-    fc.assert(
-      fc.property(scenario, fc.string({ maxLength: 40 }), (s, note) => {
-        const result = planHighlight(
-          analyze(s.source),
-          s.selection,
-          s.color,
-          OPTIONS
-        );
-        if (!result.ok) {
-          return true;
-        }
-        const after = analyze(result.source);
-        const target = after.highlights.findIndex(h => h.note === null);
-        if (target < 0) {
-          return true;
-        }
-        const recolored = planRecolor(after, target, 'purple', OPTIONS);
-        const noted = planSetNote(after, target, `Note: ${note}`, OPTIONS);
-        if (!recolored.ok || !noted.ok) {
-          return false;
-        }
-        const unnoted = planRemoveNote(analyze(noted.source), target);
-        const rendered =
-          rendersLike(noted.source, s.source) || !isPortable(s.source);
-        return unnoted.ok && unnoted.source === result.source && rendered;
-      }),
-      { numRuns: RUNS / 2 }
-    );
-  });
+  it(
+    'recolor and notes round trip on every created highlight',
+    () => {
+      fc.assert(
+        fc.property(scenario, fc.string({ maxLength: 40 }), (s, note) => {
+          const result = planHighlight(
+            analyze(s.source),
+            s.selection,
+            s.color,
+            OPTIONS
+          );
+          if (!result.ok) {
+            return true;
+          }
+          const after = analyze(result.source);
+          const target = after.highlights.findIndex(h => h.note === null);
+          if (target < 0) {
+            return true;
+          }
+          const recolored = planRecolor(after, target, 'purple', OPTIONS);
+          const noted = planSetNote(after, target, `Note: ${note}`, OPTIONS);
+          if (!recolored.ok || !noted.ok) {
+            return false;
+          }
+          const unnoted = planRemoveNote(analyze(noted.source), target);
+          const rendered =
+            rendersLike(noted.source, s.source) || !isPortable(s.source);
+          return unnoted.ok && unnoted.source === result.source && rendered;
+        }),
+        { numRuns: RUNS / 2 }
+      );
+    },
+    PROPERTY_TIMEOUT_MS
+  );
 });

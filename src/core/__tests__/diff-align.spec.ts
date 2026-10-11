@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { alignRendered, mapRenderedRange, RenderedChar } from '../align';
 import { analyze } from '../analyze';
-import { applyEdits, diffText } from '../diff';
+import { applyEdits, coalesceEdits, diffText } from '../diff';
 import { matchSequences } from '../myers';
 import { markdownDocument } from './arbitraries';
 
@@ -135,5 +135,60 @@ describe('alignment', () => {
       }),
       { numRuns: 300 }
     );
+  });
+});
+
+describe('edit lists', () => {
+  const edit = fc.record({
+    start: fc.nat(20),
+    length: fc.nat(5),
+    text: fc.string({ maxLength: 4 })
+  });
+
+  it('coalesce into strictly increasing, disjoint edits', () => {
+    fc.assert(
+      fc.property(fc.array(edit, { maxLength: 8 }), list => {
+        const edits = list.map(e => ({
+          start: e.start,
+          end: e.start + e.length,
+          text: e.text
+        }));
+        const merged = coalesceEdits(edits);
+        return merged.every(
+          (e, i) =>
+            i === 0 ||
+            (merged[i - 1].end <= e.start && merged[i - 1].start < e.start)
+        );
+      })
+    );
+  });
+
+  it('apply the same whatever the order of a tie free list', () => {
+    const base = 'abcdefghijklmnopqrstuvwxyz';
+    const edits = [
+      { start: 2, end: 4, text: 'X' },
+      { start: 6, end: 6, text: 'Y' },
+      { start: 9, end: 12, text: '' }
+    ];
+    const forward = applyEdits(base, edits);
+    expect(applyEdits(base, [...edits].reverse())).toBe(forward);
+    expect(applyEdits(base, coalesceEdits(edits))).toBe(forward);
+  });
+
+  it('write insertions at one offset in list order', () => {
+    const edits = [
+      { start: 1, end: 1, text: 'A' },
+      { start: 1, end: 1, text: 'B' }
+    ];
+    expect(applyEdits('xy', edits)).toBe('xABy');
+    expect(coalesceEdits(edits)).toEqual([{ start: 1, end: 1, text: 'AB' }]);
+  });
+
+  it('merge overlapping deletions', () => {
+    const edits = [
+      { start: 0, end: 12, text: '' },
+      { start: 10, end: 22, text: '' }
+    ];
+    expect(coalesceEdits(edits)).toEqual([{ start: 0, end: 22, text: '' }]);
   });
 });

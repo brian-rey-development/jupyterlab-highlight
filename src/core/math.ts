@@ -1,4 +1,5 @@
 import { codeSpanRanges } from './codespans';
+import { fencedRanges } from './fences';
 import { IRange } from './range';
 
 /*
@@ -10,8 +11,8 @@ import { IRange } from './range';
  */
 const MATH_SPLIT =
   /(\$\$?|\\(?:begin|end)\{[a-z]*\*?\}|\\[{}$]|[{}]|(?:\n\s*)+|@@\d+@@|\\\\(?:\(|\)|\[|\]))/gi;
-const PARAGRAPH_BREAK = /\n[^\n\r]*\r?\n/;
-const FENCED_CODE = /^(`{3,}|~{3,})[^`\n]*\n[\s\S]*?^\1`*$/gm;
+const PARAGRAPH_BREAK = /\n[^\n\r\u2028\u2029]*\r?\n/;
+const LONE_CR = /\r(?!\n)/g;
 const MASK = '\u0002';
 const BEGIN_LENGTH = '\\begin'.length;
 
@@ -53,12 +54,15 @@ function maskCode(text: string): string {
   if (!text.includes('`') && !text.includes('~~~')) {
     return text;
   }
-  const fenced = text.replace(FENCED_CODE, whole => maskDollars(whole));
+  const fenced = maskRanges(text, fencedRanges(text));
   return maskRanges(fenced, codeSpanRanges(fenced));
 }
 
+/* removeMath turns a lone carriage return into a line break only after it
+   has masked code, so masking sees the original and splitting the break. */
 function tokenize(text: string): IToken[] {
-  return [...maskCode(text).matchAll(MATH_SPLIT)].map(match => {
+  const split = maskCode(text).replace(LONE_CR, '\n');
+  return [...split.matchAll(MATH_SPLIT)].map(match => {
     const start = match.index ?? 0;
     return { value: match[0], start, end: start + match[0].length };
   });

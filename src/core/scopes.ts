@@ -1,22 +1,17 @@
 import type { Nodes } from 'mdast';
 import type { IRange } from './range';
-import { childrenOf, isContainer, nodeRange } from './tree';
+import { isContainer, nodeRange, walk } from './tree';
 
 const SCOPE_TYPES = new Set(['link', 'linkReference']);
 
 /** Containers and links in document order, outer before inner. */
 export function collectScopes(root: Nodes): IRange[] {
   const scopes: IRange[] = [];
-  const stack: Nodes[] = [root];
-  for (let node = stack.pop(); node; node = stack.pop()) {
+  walk(root, node => {
     if (isContainer(node) || SCOPE_TYPES.has(node.type)) {
       scopes.push(nodeRange(node));
     }
-    const children = childrenOf(node);
-    for (let i = children.length - 1; i >= 0; i -= 1) {
-      stack.push(children[i]);
-    }
-  }
+  });
   return scopes;
 }
 

@@ -1,10 +1,11 @@
 export { alignRendered, mapRenderedRange } from './align';
 export type { RenderedChar } from './align';
 export { analyze } from './analyze';
-export { changedBlocks } from './blocks';
-export { applyEdits } from './diff';
+export { blockContext, changedBlocks, definitionSources } from './blocks';
 export type { IEdit } from './diff';
 export { highlightMarkdown } from './excerpt';
+export { linksOf } from './links';
+export type { INoteLinkTarget } from './links';
 export { studySheet } from './export';
 export type { IStudyItem } from './export';
 export { frontMatterLength, renderedOffset } from './frontmatter';
@@ -34,7 +35,11 @@ export type {
 export { overlaps } from './range';
 export type { IRange } from './range';
 export { MAX_ANALYZE_LENGTH, tryAnalyze } from './safe';
-export { DEFAULT_NOTE_LABEL_PREFIX, isNoteLabel } from './syntax';
+export {
+  DEFAULT_NOTE_LABEL_PREFIX,
+  isNoteLabel,
+  MAX_NOTE_LABEL_LENGTH
+} from './syntax';
 export {
   COLOR_CLASS_PREFIX,
   HAS_NOTE_CLASS,

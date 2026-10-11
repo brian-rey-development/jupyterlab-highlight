@@ -114,7 +114,8 @@ describe('planning large documents', () => {
 
   it('computes emphasis signatures for very deep trees', () => {
     const source = '>'.repeat(800) + ' a *b* c';
-    expect(() => delimiterRunSignature(analyze(source))).not.toThrow();
+    const signature = delimiterRunSignature(analyze(source));
+    expect(signature.split('|')[0]).toBe('*1 *1');
   });
 });
 

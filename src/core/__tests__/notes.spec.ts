@@ -423,3 +423,85 @@ describe('planRecolorWithNote', () => {
     });
   });
 });
+
+describe('note whitespace and line endings', () => {
+  it('keeps hard breaks and code trailing spaces', () => {
+    const note = 'first line  \nsecond line\n\n    code  \n    more';
+    expect(normalizeNote(note)).toBe(note);
+    expect(parseDefinitionBody(serializeDefinition('n', note))).toBe(note);
+  });
+
+  it('trims only the ends of the whole note', () => {
+    expect(normalizeNote('\n \n  a  \nb  \n \n')).toBe('a  \nb');
+  });
+
+  it('normalizes a million blank lines instantly', () => {
+    const started = performance.now();
+    expect(normalizeNote('\n'.repeat(1_000_000) + 'a')).toBe('a');
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('writes a CRLF document with CRLF throughout', () => {
+    const doc = 'A ==b== c\r\n\r\nnext\r\n';
+    const result = planSetNote(analyze(doc), 0, 'one\n\ntwo\nthree', OPTIONS);
+    const source = expectOk(result);
+    expect(source.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+    const removed = expectOk(planRemoveNote(analyze(source), 0));
+    expect(removed).toBe(doc);
+  });
+
+  it('keeps hard break notes through apply and remove', () => {
+    const doc = 'A ==b== c\n';
+    const noted = expectOk(planSetNote(analyze(doc), 0, 'x  \ny', OPTIONS));
+    expect(analyze(noted).definitions.get('hl-1')?.markdown).toBe('x  \ny');
+    expect(expectOk(planRemoveNote(analyze(noted), 0))).toBe(doc);
+  });
+});
+
+describe('orphaned definitions are part of the rendered view', () => {
+  const refused = (source: string, index = 0) => {
+    const result = planRemoveAt(analyze(source), index);
+    return result.ok ? result.source : result.reason;
+  };
+
+  it('refuses a removal that turns an orphan and a rule into a heading', () => {
+    expect(refused('[^o]: x\n\n[^hl-1]: n\n---\n==b==[^hl-1]')).toBe(
+      'unsafe-markup'
+    );
+  });
+
+  it('refuses a removal that merges an orphan into a paragraph', () => {
+    expect(refused('==c d==[^hl-1]\n[^hl-1]: n\n[^o]: orphan')).toBe(
+      'unsafe-markup'
+    );
+  });
+
+  it('deletes definitions that only the removed note referenced', () => {
+    const source = '==a==[^hl-1]\n\n[^hl-1]: n [^hl-2]\n\n[^hl-2]: m\n';
+    expect(refused(source)).toBe('a\n');
+  });
+
+  it('keeps a definition another reference still needs', () => {
+    const source =
+      '==a==[^hl-1] and [^hl-2]\n\n[^hl-1]: n [^hl-2]\n\n[^hl-2]: m\n';
+    const after = refused(source);
+    expect(after).toContain('[^hl-2]: m');
+    expect(after).not.toContain('hl-1');
+  });
+
+  it('refuses deleting an orphan whose neighbours would merge', () => {
+    const merged = planDeleteDefinition(analyze('a\n\n[^o]: x\n---\n'), 'o');
+    expect(merged.ok).toBe(false);
+    const fine = planDeleteDefinition(analyze('a\n\n[^o]: x\n\nb\n'), 'o');
+    expect(fine.ok && fine.source).toBe('a\n\nb\n');
+  });
+});
+
+describe('notes next to links', () => {
+  it('attaches a note before a link, where a dangling reference is text', () => {
+    const doc = '==**the**==[the](https://example.org/3) $x+1$\n';
+    const noted = expectOk(planSetNote(analyze(doc), 0, 'Note: x', OPTIONS));
+    expect(noted).toContain('==[^hl-1][the]');
+    expect(expectOk(planRemoveNote(analyze(noted), 0))).toBe(doc);
+  });
+});

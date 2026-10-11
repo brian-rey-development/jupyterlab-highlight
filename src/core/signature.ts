@@ -1,10 +1,10 @@
 import type { Nodes, Text } from 'mdast';
 import type { IAnalysis } from './model';
+import { renderView } from './renderview';
 import { childrenOf, nodeRange } from './tree';
 import { MASK_ON } from './mask';
 
 const IGNORED_KEYS = new Set(['type', 'children', 'position', 'value', 'data']);
-const HIGHLIGHT_ONLY = new Set(['footnoteReference', 'footnoteDefinition']);
 
 function visibleValue(analysis: IAnalysis, node: Text): string {
   const spans = analysis.spans.get(node) ?? [];
@@ -24,10 +24,13 @@ function properties(node: Nodes): string {
   return JSON.stringify({ ...Object.fromEntries(entries), value });
 }
 
+/* Orphans are escaped in the view, so a definition left in it renders as
+   nothing, as marked reads it as a link definition. */
 function isHiddenSyntax(analysis: IAnalysis, node: Nodes): boolean {
   return (
-    HIGHLIGHT_ONLY.has(node.type) &&
-    analysis.hidden[nodeRange(node).start] === MASK_ON
+    node.type === 'footnoteDefinition' ||
+    (node.type === 'footnoteReference' &&
+      analysis.hidden[nodeRange(node).start] === MASK_ON)
   );
 }
 
@@ -89,11 +92,14 @@ function serialize(analysis: IAnalysis, root: Nodes): string {
 }
 
 /**
- * Serialization of the document structure with every trace of highlight
- * syntax removed. Two sources with equal signatures render the same apart
+ * Serialization of the structure of the rendered view (see `renderView`)
+ * with every trace of highlight syntax removed. Two sources with equal signatures render the same apart
  * from highlights, which is how edits prove they did not change how the
  * surrounding markdown parses.
  */
 export function structureSignature(analysis: IAnalysis): string {
-  return serialize(analysis, analysis.tree);
+  const view = renderView(analysis);
+  return view === null
+    ? `unviewable:${analysis.source}`
+    : serialize(view, view.tree);
 }

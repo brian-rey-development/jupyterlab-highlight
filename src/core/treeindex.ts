@@ -7,7 +7,7 @@ import type {
 } from 'mdast';
 import { ICharSpan, mapValue } from './charmap';
 import { IRange } from './range';
-import { childrenOf, isAtom, isContainer, nodeRange, walk } from './tree';
+import { isAtom, isContainer, nodeRange, walk } from './tree';
 
 const CODE_TYPES = new Set(['code', 'inlineCode', 'html']);
 
@@ -22,22 +22,18 @@ export interface ITreeIndex {
 
 function collectContainers(root: Nodes): ITreeIndex['containers'] {
   const out: ITreeIndex['containers'] = [];
-  const stack: Array<{ node: Nodes; definition: string | null }> = [
-    { node: root, definition: null }
-  ];
-  for (let item = stack.pop(); item; item = stack.pop()) {
-    const { node, definition } = item;
+  const definitions = new Map<Nodes, string | null>();
+  walk(root, (node, parent) => {
+    const outer = (parent && definitions.get(parent)) ?? null;
+    const definition =
+      node.type === 'footnoteDefinition' ? node.identifier : outer;
+    definitions.set(node, definition);
     if (isContainer(node)) {
       out.push({ node, definition });
-      continue;
+      return false;
     }
-    const inner =
-      node.type === 'footnoteDefinition' ? node.identifier : definition;
-    const children = childrenOf(node);
-    for (let i = children.length - 1; i >= 0; i -= 1) {
-      stack.push({ node: children[i], definition: inner });
-    }
-  }
+    return undefined;
+  });
   return out;
 }
 

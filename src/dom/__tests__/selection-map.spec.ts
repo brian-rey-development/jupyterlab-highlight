@@ -63,3 +63,34 @@ describe('mapSelection', () => {
     expect(mapSelection(host, word, analysis)).toEqual({ start: 0, end: 5 });
   });
 });
+
+describe('selections that touch images and checkboxes', () => {
+  it('maps a triple click on a task item despite the checkbox', () => {
+    const source = '- [ ] task a';
+    const host = mount(
+      '<ul><li class="task-list-item"><input type="checkbox" disabled> task a</li></ul>'
+    );
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelector('li') ?? host);
+    const mapped = alignSelection(host, range, analyze(source));
+    expect(mapped).toEqual({ start: 6, end: 12 });
+  });
+
+  it('maps a selection that starts at an image', () => {
+    const source = '![alt](u) caption text';
+    const host = mount('<p><img src="u" alt="alt"> caption text</p>');
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelector('p') ?? host);
+    const mapped = alignSelection(host, range, analyze(source));
+    expect(mapped).toEqual({ start: 10, end: 22 });
+  });
+
+  it('still refuses text that has no counterpart at the edge', () => {
+    const host = mount('<p><img src="u"> ghost caption</p>');
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelector('p') ?? host);
+    expect(alignSelection(host, range, analyze('![a](u) caption'))).toBe(
+      'unmapped'
+    );
+  });
+});

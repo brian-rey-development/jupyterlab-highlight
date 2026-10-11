@@ -10,3 +10,11 @@ export function containsRange(outer: IRange, inner: IRange): boolean {
 export function overlaps(a: IRange, b: IRange): boolean {
   return a.start < b.end && b.start < a.end;
 }
+
+export function byRange(a: IRange, b: IRange): number {
+  return a.start - b.start || a.end - b.end;
+}
+
+export function byStart(a: IRange, b: IRange): number {
+  return a.start - b.start;
+}

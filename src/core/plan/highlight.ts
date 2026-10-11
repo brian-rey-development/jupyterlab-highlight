@@ -58,6 +58,19 @@ function placeOneByOne(
   return { result: succeed(analysis.source, current.source, changes), created };
 }
 
+function refuseOrRetry(
+  analysis: IAnalysis,
+  pieces: readonly IPiece[],
+  failed: number,
+  color: string,
+  options: IPlanOptions
+): IHighlightPlan {
+  const alone = placePiece(analysis, pieces[failed], color, options);
+  return typeof alone === 'string'
+    ? refused(alone)
+    : placeOneByOne(analysis, pieces, color, options);
+}
+
 function placeAll(
   analysis: IAnalysis,
   pieces: readonly IPiece[],
@@ -67,6 +80,9 @@ function placeAll(
   const batch = placeInOneStep(analysis, pieces, color, options);
   if (!batch) {
     return placeOneByOne(analysis, pieces, color, options);
+  }
+  if ('piece' in batch) {
+    return refuseOrRetry(analysis, pieces, batch.piece, color, options);
   }
   const result = succeed(analysis.source, batch.source, batch.changes);
   return { result, created: batch.created };

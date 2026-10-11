@@ -14,7 +14,7 @@ const OPAQUE_SELECTOR = [
 ].join(', ');
 
 /** Added by JupyterLab or the browser, never part of the source text. */
-const SKIPPED_SELECTOR = '.jp-InternalAnchorLink, script, style, template';
+const SKIPPED_SELECTOR = '.jp-InternalAnchorLink, script, style';
 
 interface IPoint {
   readonly node: Node;

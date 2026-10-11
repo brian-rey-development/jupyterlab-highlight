@@ -1,6 +1,7 @@
 import type { IEdit } from '../diff';
 import type { IAnalysis, IHighlight, INoteLink } from '../model';
 import {
+  detectEol,
   neutralizeDefinitions,
   normalizeNote,
   serializeDefinition
@@ -16,6 +17,7 @@ import {
   releasedDefinitionEdits,
   takenLabels
 } from './definitions';
+import { byStart } from '../range';
 import { editMapper } from './mapping';
 import { fail, IChange, IPlanOptions, PlanResult, succeed } from './result';
 import { IExpectedHighlight, IVerifiedEdit, verifyEdit } from './verify';
@@ -49,7 +51,16 @@ function existingNoteEdits(
 ): INoteEdits {
   const def = analysis.definitions.get(note.identifier);
   const edits = def
-    ? [{ ...def.range, text: serializeDefinition(def.label, markdown) }]
+    ? [
+        {
+          ...def.range,
+          text: serializeDefinition(
+            def.label,
+            markdown,
+            detectEol(analysis.source)
+          )
+        }
+      ]
     : [appendDefinition(analysis.source, note.label, markdown)];
   return { edits, identifier: note.identifier };
 }
@@ -138,8 +149,8 @@ function verifyNote(
 function removeNoteEdits(analysis: IAnalysis, note: INoteLink): IEdit[] {
   return [
     { ...note.ref, text: '' },
-    ...releasedDefinitionEdits(analysis, [note.identifier])
-  ].sort((a, b) => a.start - b.start);
+    ...releasedDefinitionEdits(analysis, [note])
+  ].sort(byStart);
 }
 
 /** Remove the note reference of a highlight, and its definition if unused. */

@@ -18,17 +18,25 @@ const LEADING_INDENT = /^(?: {1,4}|\t)/;
  * form, so two notes that differ only in surrounding blank space are equal.
  */
 export function normalizeNote(markdown: string): string {
-  const lines = markdown.split(LINE_BREAK).map(line => line.trimEnd());
-  while (lines.length > 0 && lines[0].trim() === '') {
-    lines.shift();
+  const lines = markdown
+    .split(LINE_BREAK)
+    .map(line => (line.trim() === '' ? '' : line));
+  const first = lines.findIndex(line => line !== '');
+  if (first < 0) {
+    return '';
   }
-  while (lines.length > 0 && lines[lines.length - 1] === '') {
-    lines.pop();
+  let last = lines.length - 1;
+  while (lines[last] === '') {
+    last -= 1;
   }
-  if (lines.length > 0) {
-    lines[0] = lines[0].trimStart();
-  }
-  return lines.join('\n');
+  const kept = lines.slice(first, last + 1);
+  kept[0] = kept[0].trimStart();
+  kept[kept.length - 1] = kept[kept.length - 1].trimEnd();
+  return kept.join('\n');
+}
+
+export function detectEol(source: string): string {
+  return source.includes('\r\n') ? '\r\n' : '\n';
 }
 
 interface IScan {
@@ -87,12 +95,16 @@ export function neutralizeDefinitions(markdown: string): string {
   return out.join('\n');
 }
 
-export function serializeDefinition(label: string, markdown: string): string {
+export function serializeDefinition(
+  label: string,
+  markdown: string,
+  eol = '\n'
+): string {
   const [first = '', ...rest] = normalizeNote(markdown).split('\n');
   const continued = rest.map(line =>
     line === '' ? '' : `${CONTINUATION_INDENT}${line}`
   );
-  return [`${noteReference(label)}: ${first}`, ...continued].join('\n');
+  return [`${noteReference(label)}: ${first}`, ...continued].join(eol);
 }
 
 /** Note body of a `[^label]: ...` definition found in the source. */

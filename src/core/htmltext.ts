@@ -2,7 +2,9 @@ const OPEN = '<';
 const CLOSE = '>';
 const COMMENT_OPEN = '<!--';
 const COMMENT_CLOSE = '-->';
-const HIDDEN_ELEMENT = /^<(script|style|template)(?=[\s/>])/i;
+/* The sanitizer drops these tags together with their content (sanitize-html
+   `nonTextTags`). A template is dropped too, but its text is kept. */
+export const HIDDEN_ELEMENT = /^<(script|style)(?=[\s/>])/i;
 const TAG_START = /[A-Za-z/!?]/;
 const QUOTES = new Set(['"', "'"]);
 

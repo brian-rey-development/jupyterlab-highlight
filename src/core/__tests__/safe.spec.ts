@@ -1,16 +1,29 @@
 import { analyze } from '../analyze';
-import { MAX_ANALYZE_LENGTH, MAX_CONTAINER_DEPTH, tryAnalyze } from '../safe';
+import { isTooCostly, LIMITS } from '../cost';
+import { MAX_ANALYZE_LENGTH, tryAnalyze } from '../safe';
+import { repeatedTo } from './adversarial';
 
 const HOSTILE_UNITS = ['[a](', '[^a] ', '\\==a\\== ', '*a** ', '_a__ '];
 const HOSTILE_TIME_LIMIT_MS = 3000;
-const PARAGRAPH_DELIMITER_CAP = 5000;
-
-function repeatedTo(unit: string, length: number): string {
-  return unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
-}
-
 const NESTED_QUOTES = '>'.repeat(5000) + ' ==a==';
 const NESTED_LISTS = '- '.repeat(3000) + '==a==';
+
+const SLOW_SHAPES: ReadonlyArray<readonly [string, string]> = [
+  ['setext equals', 'a\n=\n'.repeat(12_500)],
+  ['bare equals lines', '=\n'.repeat(25_000)],
+  ['setext dashes', 'a\n---\n'.repeat(8_333)],
+  ['quote paragraphs', '> a\n\n'.repeat(10_000)],
+  ['nested list starts', '- - a\n'.repeat(8_333)],
+  ['lazy quote lines', '> a\n' + 'y\n'.repeat(24_000)],
+  ['lazy list lines', '- a\n' + 'y\n'.repeat(24_000)],
+  ['lazy footnote lines', '[^a]: x\n' + 'y\n'.repeat(24_000)],
+  ['html instruction openers', 'a <? '.repeat(10_000)],
+  ['html comment openers', 'a <!-- '.repeat(7_000)],
+  ['html declaration openers', 'a <!A '.repeat(8_000)],
+  ['unclosed tags', '<a\n'.repeat(16_666)],
+  ['fence lookalike inside html', '<!--\n```\n-->\n\n' + '*a** '.repeat(9_700)],
+  ['unmatched closers', 'a ]'.repeat(12_000)]
+];
 
 describe('tryAnalyze', () => {
   it('returns the analysis for ordinary sources', () => {
@@ -23,7 +36,7 @@ describe('tryAnalyze', () => {
   });
 
   it('survives block quotes nested within the depth cap', () => {
-    const quotes = '>'.repeat(MAX_CONTAINER_DEPTH) + ' ==a==';
+    const quotes = '>'.repeat(LIMITS.containerDepth) + ' ==a==';
     expect(tryAnalyze(quotes)?.highlights).toHaveLength(1);
   });
 
@@ -56,18 +69,14 @@ describe('tryAnalyze', () => {
     expect(performance.now() - start).toBeLessThan(HOSTILE_TIME_LIMIT_MS);
   });
 
-  it('does not count delimiters inside fenced code', () => {
-    const code = '```\n' + '*a** '.repeat(PARAGRAPH_DELIMITER_CAP) + '\n```\n';
-    expect(tryAnalyze(`${code}\n==a==`)?.highlights).toHaveLength(1);
-    const lie = '```a`\n' + '*'.repeat(PARAGRAPH_DELIMITER_CAP + 1);
-    expect(tryAnalyze(lie)).toBeNull();
+  it('does not track fences, so dense looking code is refused', () => {
+    const code = '```\n' + '*a** '.repeat(LIMITS.runEmphasis) + '\n```\n';
+    expect(tryAnalyze(`${code}\n==a==`)).toBeNull();
   });
 
-  it('keeps bracket heavy paragraphs bounded', () => {
-    const start = performance.now();
-    expect(tryAnalyze('[a] '.repeat(12_500))).toBeNull();
-    expect(tryAnalyze('[a] '.repeat(3_700))).not.toBeNull();
-    expect(performance.now() - start).toBeLessThan(HOSTILE_TIME_LIMIT_MS);
+  it('refuses closing brackets in bulk and keeps ordinary links', () => {
+    expect(tryAnalyze('a] '.repeat(LIMITS.docClosers + 1))).toBeNull();
+    expect(tryAnalyze('[a](b) '.repeat(LIMITS.docClosers - 1))).not.toBeNull();
   });
 
   it('analyzes dense paragraphs in near linear time', () => {
@@ -87,22 +96,65 @@ describe('tryAnalyze', () => {
   );
 
   it('refuses a paragraph with too many delimiters and keeps other ones', () => {
-    const dense = '*'.repeat(PARAGRAPH_DELIMITER_CAP + 1);
+    const dense = '*'.repeat(LIMITS.runEmphasis + 1);
     expect(tryAnalyze(dense)).toBeNull();
     expect(tryAnalyze(`${dense.slice(1)}\n\n==a==`)).not.toBeNull();
     expect(tryAnalyze(`${dense}\r\n \t\r\n==a==`)).toBeNull();
   });
 
-  it('accepts many dense paragraphs that each stay under the cap', () => {
-    const paragraph = '*a** '.repeat(PARAGRAPH_DELIMITER_CAP / 3);
+  it('accepts several moderately dense paragraphs', () => {
+    const paragraph = '*a** '.repeat(300);
     const source = Array(5).fill(paragraph).join('\n\n');
     const start = performance.now();
     expect(tryAnalyze(source)).not.toBeNull();
     expect(performance.now() - start).toBeLessThan(HOSTILE_TIME_LIMIT_MS);
   });
 
+  it('refuses dense paragraphs once their total passes the document cap', () => {
+    const paragraph = '*a** '.repeat(LIMITS.runEmphasis / 3 - 10);
+    expect(tryAnalyze(Array(2).fill(paragraph).join('\n\n'))).toBeNull();
+  });
+
   it('survives tens of thousands of highlights in one paragraph', () => {
     const source = '==a== '.repeat(8000);
     expect(tryAnalyze(source)?.highlights).toHaveLength(8000);
+  });
+});
+
+describe('cost model', () => {
+  it.each(SLOW_SHAPES)('refuses %s before parsing', (_, source) => {
+    expect(source.length).toBeLessThanOrEqual(MAX_ANALYZE_LENGTH + 5000);
+    const started = performance.now();
+    expect(isTooCostly(source)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('treats every line ending the same', () => {
+    const crlf = 'a\r\n=\r\n'.repeat(12_000);
+    const cr = 'a\r=\r'.repeat(12_000);
+    expect(isTooCostly(crlf)).toBe(true);
+    expect(isTooCostly(cr)).toBe(true);
+  });
+
+  it('lets one long quote, list or paragraph through', () => {
+    expect(isTooCostly('> a\n'.repeat(2000))).toBe(false);
+    expect(isTooCostly('- a\n'.repeat(2000))).toBe(false);
+    expect(isTooCostly('a\n'.repeat(4000))).toBe(false);
+    expect(isTooCostly('> - a\n'.repeat(2000))).toBe(false);
+  });
+
+  it('does not count a loose list as many lists', () => {
+    expect(isTooCostly('- a\n\n'.repeat(5000))).toBe(false);
+  });
+
+  it('counts a quote closed by a blank line as a new quote each time', () => {
+    expect(isTooCostly('> a\n\n'.repeat(10_000))).toBe(true);
+    expect(isTooCostly('> a\n\n'.repeat(100))).toBe(false);
+  });
+
+  it('scales the splice budget with the document length', () => {
+    const unit = '> a\n\n';
+    expect(isTooCostly(unit.repeat(2_000))).toBe(false);
+    expect(isTooCostly(unit.repeat(10_000))).toBe(true);
   });
 });

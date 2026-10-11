@@ -1,7 +1,7 @@
 import type { IEdit } from '../diff';
-import type { IAnalysis } from '../model';
-import { serializeDefinition } from '../notes';
-import type { IRange } from '../range';
+import type { IAnalysis, INoteLink } from '../model';
+import { detectEol, serializeDefinition } from '../notes';
+import { byRange, containsRange, IRange } from '../range';
 import { HORIZONTAL_SPACE, normalizeLabel, WHITESPACE } from '../syntax';
 import { definitionRanges } from '../noteindex';
 
@@ -20,7 +20,7 @@ function insertionPoint(source: string): number {
 }
 
 function separatorFor(source: string): string {
-  const eol = source.includes('\r\n') ? '\r\n' : '\n';
+  const eol = detectEol(source);
   return eol + eol;
 }
 
@@ -34,7 +34,9 @@ export function appendDefinition(
   return {
     start: at,
     end: at,
-    text: separatorFor(source) + serializeDefinition(label, markdown)
+    text:
+      separatorFor(source) +
+      serializeDefinition(label, markdown, detectEol(source))
   };
 }
 
@@ -72,22 +74,74 @@ export function definitionRemoval(source: string, range: IRange): IEdit {
   return { start: range.start, end, text: '' };
 }
 
-function referenceCount(analysis: IAnalysis, id: string): number {
-  return analysis.referenceCounts.get(id) ?? 0;
+/** Definitions with only blank space between them go as one block. */
+function mergedDefinitions(source: string, ranges: readonly IRange[]) {
+  const merged: IRange[] = [];
+  for (const range of [...ranges].sort(byRange)) {
+    const last = merged[merged.length - 1];
+    const blank = last && !/\S/.test(source.slice(last.end, range.start));
+    if (last && (blank || range.start < last.end)) {
+      merged[merged.length - 1] = {
+        start: last.start,
+        end: Math.max(last.end, range.end)
+      };
+    } else {
+      merged.push(range);
+    }
+  }
+  return merged;
 }
 
-/** Identifiers left without any reference once `removed` references go. */
+export function definitionRemovals(
+  source: string,
+  ranges: readonly IRange[]
+): IEdit[] {
+  return mergedDefinitions(source, ranges).map(range =>
+    definitionRemoval(source, range)
+  );
+}
+
+function insideAny(ranges: readonly IRange[], site: IRange): boolean {
+  return ranges.some(range => containsRange(range, site));
+}
+
+function sameSite(a: IRange, b: IRange): boolean {
+  return a.start === b.start && a.end === b.end;
+}
+
+function isAlive(
+  site: IRange,
+  removed: readonly INoteLink[],
+  deleted: readonly IRange[]
+): boolean {
+  return (
+    !removed.some(link => sameSite(link.ref, site)) && !insideAny(deleted, site)
+  );
+}
+
+/**
+ * Identifiers left without any reference once the `removed` references go,
+ * counting that the definitions deleted for it take their own references
+ * with them, which can release further identifiers in turn.
+ */
 function releasedIdentifiers(
   analysis: IAnalysis,
-  removed: readonly string[]
+  removed: readonly INoteLink[]
 ): Set<string> {
-  const counts = new Map<string, number>();
-  removed.forEach(id => counts.set(id, (counts.get(id) ?? 0) + 1));
-  return new Set(
-    [...counts]
-      .filter(([id, n]) => referenceCount(analysis, id) <= n)
-      .map(([id]) => id)
-  );
+  const released = new Set<string>();
+  let deleted: IRange[] = [];
+  for (let changed = true; changed;) {
+    const next = [...analysis.referenceSites].find(
+      ([id, sites]) =>
+        !released.has(id) && !sites.some(s => isAlive(s, removed, deleted))
+    );
+    changed = next !== undefined;
+    if (next) {
+      released.add(next[0]);
+      deleted = definitionRanges(analysis, released);
+    }
+  }
+  return released;
 }
 
 /**
@@ -97,11 +151,12 @@ function releasedIdentifiers(
  */
 export function releasedDefinitionEdits(
   analysis: IAnalysis,
-  removed: readonly string[]
+  removed: readonly INoteLink[]
 ): IEdit[] {
   const released = releasedIdentifiers(analysis, removed);
-  return definitionRanges(analysis, released).map(range =>
-    definitionRemoval(analysis.source, range)
+  return definitionRemovals(
+    analysis.source,
+    definitionRanges(analysis, released)
   );
 }
 

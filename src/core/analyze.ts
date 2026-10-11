@@ -1,7 +1,7 @@
 import type { Nodes, Root } from 'mdast';
 import { fillRange, MASK_OFF, MASK_ON } from './mask';
 import { findMathRanges } from './math';
-import type { IAnalysis, IContainer, IHighlight, IVisibleToken } from './model';
+import type { IAnalysis, IContainer, IHighlight, VisibleToken } from './model';
 import { analyzeNotes, hiddenMask } from './noteindex';
 import { IRange } from './range';
 import { IHighlightDraft, IScanContext, scanPhrasing } from './scan';
@@ -81,7 +81,7 @@ function locate(source: string): ILocated {
   return { tree, index, math, found, containerIds, hidden };
 }
 
-function visibleOf(source: string, located: ILocated): IVisibleToken[] {
+function visibleOf(source: string, located: ILocated): VisibleToken[] {
   const { index, math, hidden, containerIds, tree } = located;
   const mathAt = mathMask(source.length, math);
   const ctx = {
@@ -96,8 +96,9 @@ function visibleOf(source: string, located: ILocated): IVisibleToken[] {
 }
 
 function toHighlights(
+  source: string,
   located: ILocated,
-  visible: readonly IVisibleToken[]
+  visible: readonly VisibleToken[]
 ): IHighlight[] {
   return located.found.map(({ draft, node }, i) => {
     const content = { start: draft.open.end, end: draft.close.start };
@@ -107,7 +108,7 @@ function toHighlights(
       index: i,
       content,
       container,
-      text: visibleText(visible, content)
+      text: visibleText(visible, content, source)
     };
   });
 }
@@ -137,7 +138,7 @@ export function analyze(source: string): IAnalysis {
   return {
     source,
     tree,
-    highlights: toHighlights(located, visible),
+    highlights: toHighlights(source, located, visible),
     ...notesOf(source, located),
     containers: toContainers(index),
     visible,

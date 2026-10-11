@@ -1,6 +1,6 @@
 import type { IEdit } from '../diff';
 import type { IAnalysis } from '../model';
-import { containsRange, IRange, overlaps } from '../range';
+import { byStart, containsRange, IRange, overlaps } from '../range';
 import { editMapper } from './mapping';
 
 interface ISpan {
@@ -10,16 +10,14 @@ interface ISpan {
 
 function insertedSpans(edits: readonly IEdit[]): ISpan[] {
   let shift = 0;
-  return [...edits]
-    .sort((a, b) => a.start - b.start)
-    .map(edit => {
-      const start = edit.start + shift;
-      shift += edit.text.length - (edit.end - edit.start);
-      return {
-        original: { start: edit.start, end: edit.end },
-        inserted: { start, end: start + edit.text.length }
-      };
-    });
+  return [...edits].sort(byStart).map(edit => {
+    const start = edit.start + shift;
+    shift += edit.text.length - (edit.end - edit.start);
+    return {
+      original: { start: edit.start, end: edit.end },
+      inserted: { start, end: start + edit.text.length }
+    };
+  });
 }
 
 /* Math that an edit replaces whole is expected to change. Math that an edit

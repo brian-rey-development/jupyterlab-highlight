@@ -1,9 +1,9 @@
 import type { IEdit } from '../diff';
 import type { IAnalysis, IHighlight } from '../model';
-import type { IRange } from '../range';
 import { MARKER } from '../syntax';
 import { removalChange } from './edits';
 import { editMapper, IEditMapper } from './mapping';
+import { firstHolding, IChosen } from './blockcheck';
 import { candidatePlacements } from './placement';
 import type { IPiece } from './pieces';
 import {
@@ -25,27 +25,20 @@ export interface IBatch {
   readonly created: readonly number[];
 }
 
-interface IChosen {
-  readonly candidate: IRange;
-  readonly merged: readonly IHighlight[];
-  readonly edits: IEdit[];
-  readonly expected: IExpectedHighlight;
-}
-
-function chooseFor(
+function optionsFor(
   base: IAnalysis,
   mapper: IEditMapper,
   piece: IPiece,
   merged: readonly IHighlight[],
   style: IStyle
-): IChosen | null {
+): IChosen[] {
   const target = mergedTarget(mapper, piece.range, merged);
   const container = base.containers[piece.container];
-  const candidate = candidatePlacements(base, container, target)[0];
-  if (!candidate) {
-    return null;
-  }
-  return { candidate, merged, ...placementEdits(base, candidate, style) };
+  return candidatePlacements(base, container, target).map(candidate => ({
+    candidate,
+    merged,
+    ...placementEdits(base, candidate, style)
+  }));
 }
 
 function afterCoordinates(
@@ -73,24 +66,20 @@ function removeAll(analysis: IAnalysis, merged: readonly IHighlight[]) {
 
 interface IPicked {
   readonly base: IAnalysis;
-  readonly chosen: IChosen[];
+  readonly options: IChosen[][];
 }
 
-function chooseAll(
+function optionsForAll(
   removed: { base: IAnalysis; edits: IEdit[] },
   pieces: readonly IPiece[],
   mergedPer: ReadonlyArray<readonly IHighlight[]>,
   style: Omit<IStyle, 'note'>
-): IPicked | null {
+): IChosen[][] {
   const mapper = editMapper(removed.edits);
-  const chosen = pieces.map((piece, i) => {
+  return pieces.map((piece, i) => {
     const full = { ...style, note: noteOf(mergedPer[i]) };
-    return chooseFor(removed.base, mapper, piece, mergedPer[i], full);
+    return optionsFor(removed.base, mapper, piece, mergedPer[i], full);
   });
-  const complete = chosen.filter((c): c is IChosen => c !== null);
-  return complete.length === chosen.length
-    ? { base: removed.base, chosen: complete }
-    : null;
 }
 
 function choose(
@@ -100,12 +89,14 @@ function choose(
   options: IPlanOptions
 ): IPicked | null {
   const mergedPer = pieces.map(piece => overlapping(analysis, piece));
-  if (mergedPer.some(merged => distinctNotes(merged) > 1)) {
-    return null;
-  }
-  const removed = removeAll(analysis, mergedPer.flat());
-  return removed
-    ? chooseAll(removed, pieces, mergedPer, { color, options })
+  const removed = mergedPer.some(merged => distinctNotes(merged) > 1)
+    ? null
+    : removeAll(analysis, mergedPer.flat());
+  const all = removed
+    ? optionsForAll(removed, pieces, mergedPer, { color, options })
+    : [];
+  return removed && all.every(list => list.length > 0)
+    ? { base: removed.base, options: all }
     : null;
 }
 
@@ -124,9 +115,41 @@ function changesFor(
   });
 }
 
-function verifyChosen(picked: IPicked, mapper: IEditMapper, edits: IEdit[]) {
-  const expected = picked.chosen.map(c => afterCoordinates(c, mapper));
-  return verifyEdit(picked.base, edits, new Set(), expected);
+function verifyChosen(base: IAnalysis, chosen: readonly IChosen[]) {
+  const edits = chosen.flatMap(c => c.edits);
+  const mapper = editMapper(edits);
+  const expected = chosen.map(c => afterCoordinates(c, mapper));
+  return { verified: verifyEdit(base, edits, new Set(), expected), mapper };
+}
+
+/*
+ * Pieces sit in different blocks, so a bad placement can be found by
+ * halving: a group that verifies is kept whole, a failing single piece
+ * moves on to its next candidate, and a piece that runs out is reported.
+ */
+function settle(
+  base: IAnalysis,
+  options: ReadonlyArray<readonly IChosen[]>,
+  indices: readonly number[],
+  levels: number[]
+): number | null {
+  const chosen = indices.map(i => options[i][levels[i]]);
+  if (indices.length === 0 || verifyChosen(base, chosen).verified.ok) {
+    return null;
+  }
+  if (indices.length > 1) {
+    const mid = indices.length >> 1;
+    const left = settle(base, options, indices.slice(0, mid), levels);
+    return left ?? settle(base, options, indices.slice(mid), levels);
+  }
+  levels[indices[0]] += 1;
+  const more = levels[indices[0]] < options[indices[0]].length;
+  return more ? settle(base, options, indices, levels) : indices[0];
+}
+
+export interface IBatchFailure {
+  /** Index of the piece whose every candidate placement was refused. */
+  readonly piece: number;
 }
 
 function finish(
@@ -139,27 +162,46 @@ function finish(
   return { source: verified.source, changes, created };
 }
 
+interface ISettled {
+  readonly picked: IPicked;
+  readonly levels: number[];
+  readonly failed: number | null;
+}
+
+function settleAll(picked: IPicked): ISettled {
+  const levels = picked.options.map(list => firstHolding(picked.base, list));
+  const exhausted = levels.findIndex(
+    (level, i) => level >= picked.options[i].length
+  );
+  const all = picked.options.map((_, i) => i);
+  const failed =
+    exhausted >= 0
+      ? exhausted
+      : settle(picked.base, picked.options, all, levels);
+  return { picked, levels, failed };
+}
+
 /**
- * Place every piece with one verification instead of one per piece, which
- * is quadratic in the number of blocks. It only tries each piece's
- * preferred placement, so any doubt returns null and the caller falls back
- * to placing the pieces one at a time.
+ * Place every piece with a handful of verifications instead of one per
+ * piece, which is quadratic in the number of blocks. Each piece takes the
+ * first of its candidate placements that verifies. Null means the batch
+ * cannot be trusted and the caller places the pieces one at a time.
  */
 export function placeInOneStep(
   analysis: IAnalysis,
   pieces: readonly IPiece[],
   color: string,
   options: IPlanOptions
-): IBatch | null {
+): IBatch | IBatchFailure | null {
   const picked = choose(analysis, pieces, color, options);
   if (!picked) {
     return null;
   }
-  const edits = picked.chosen.flatMap(c => c.edits);
-  const mapper = editMapper(edits);
-  const verified = verifyChosen(picked, mapper, edits);
-  if (!verified.ok) {
-    return null;
+  const { levels, failed } = settleAll(picked);
+  if (failed !== null) {
+    return { piece: failed };
   }
-  return finish(picked.chosen, verified, mapper);
+  const chosen = picked.options.map((list, i) => list[levels[i]]);
+  const { verified, mapper } = verifyChosen(picked.base, chosen);
+  return verified.ok ? finish(chosen, verified, mapper) : null;
 }

@@ -31,7 +31,15 @@ const CASES = [
   'Placeholders @@1@@ are math',
   'Windows\r\nline $a$\r\n\r\n$b$',
   'Longer opener ```a``$b$',
-  'Escaped opener \\``a`$b$`'
+  'Escaped opener \\``a`$b$`',
+  'Lone CR $a\r\rb$ then $c$',
+  'Lone CR single $a\rb$',
+  'Tilde fence closed by a shorter one\n~~~~\n$a$\n~~~\n$b$',
+  'Tilde fence with trailing ticks\n~~~\n$a$\n~~~```\n$b$',
+  'Backtick fence closed by a longer run\n```\n$a$\n`````\n$b$',
+  'Windows fence\r\n```\r\n$a$\r\n```\r\n$b$',
+  'Info with ticks is no fence\n```a`b\n$a$\n```\n$b$',
+  'Indented fence is no fence\n ```\n$a$\n ```\n$b$'
 ];
 
 describe('math ranges mirror JupyterLab', () => {
@@ -61,7 +69,15 @@ describe('math ranges mirror JupyterLab', () => {
       '```',
       '\\',
       '\r\n',
-      '~'
+      '~',
+      '~~~',
+      '~~~\n',
+      '\r',
+      '```\n',
+      '````\n',
+      '~~~~\n',
+      '\u2028',
+      '$ '
     );
     fc.assert(
       fc.property(fc.array(piece, { maxLength: 30 }), parts => {
@@ -102,5 +118,22 @@ describe('math ranges mirror JupyterLab', () => {
     findMathRanges('`a '.repeat(7000));
     findMathRanges('\\' + '`'.repeat(20_000));
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it.each([
+    ['backtick openers that never close', '```\n'.repeat(60_000)],
+    ['tilde openers that never close', '~~~\n'.repeat(60_000)],
+    [
+      'climbing tilde runs',
+      Array.from({ length: 300 }, (_, i) => `${'~'.repeat(i + 3)}\n`).join('')
+    ],
+    [
+      'climbing backtick runs',
+      Array.from({ length: 300 }, (_, i) => `${'`'.repeat(i + 3)}\n`).join('')
+    ]
+  ])('masks %s in linear time', (_, text) => {
+    const start = performance.now();
+    findMathRanges(text);
+    expect(performance.now() - start).toBeLessThan(300);
   });
 });

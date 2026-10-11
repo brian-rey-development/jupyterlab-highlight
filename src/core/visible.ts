@@ -1,8 +1,9 @@
 import type { Code, Html, InlineCode, Nodes, Text } from 'mdast';
-import { ICharSpan, mapLiteral, referenceAt } from './charmap';
-import { htmlTextIndices } from './htmltext';
-import type { IVisibleToken } from './model';
-import { IRange } from './range';
+import { ICharSpan, mapLiteral } from './charmap';
+import { htmlTokens, shownChildren } from './visiblehtml';
+import { appendAll } from './list';
+import type { VisibleToken } from './model';
+import { byStart, IRange } from './range';
 import { childrenOf, nodeRange } from './tree';
 import { MASK_ON } from './mask';
 
@@ -28,7 +29,7 @@ export interface IVisibleContext {
 
 interface IEmitter {
   readonly ctx: IVisibleContext;
-  readonly out: IVisibleToken[];
+  readonly out: VisibleToken[];
   lastMath: number;
 }
 
@@ -91,28 +92,8 @@ function emitCode(
   });
 }
 
-function pushForeign(emitter: IEmitter, char: string, span: IRange): void {
-  emitter.out.push({ kind: 'foreign', char, ...span, container: null });
-}
-
 function emitHtml(emitter: IEmitter, node: Html): void {
-  const { source } = emitter.ctx;
-  const spans = mapLiteral(source, nodeRange(node), node.value) ?? [];
-  const indices = htmlTextIndices(node.value);
-  for (let i = 0; i < indices.length; i += 1) {
-    const at = indices[i];
-    const reference =
-      node.value[at] === '&' ? referenceAt(node.value, at) : null;
-    if (reference === null) {
-      pushForeign(emitter, node.value[at], spans[at]);
-      continue;
-    }
-    const last = spans[reference.end - 1];
-    for (const char of reference.text.split('')) {
-      pushForeign(emitter, char, { start: spans[at].start, end: last.end });
-    }
-    i += reference.end - at - 1;
-  }
+  appendAll(emitter.out, htmlTokens(emitter.ctx.source, node));
 }
 
 function emitRaw(
@@ -201,7 +182,7 @@ function emitTree(emitter: IEmitter, root: Nodes): void {
   for (let frame = stack.pop(); frame; frame = stack.pop()) {
     const own = emitter.ctx.containers.get(frame.node) ?? frame.container;
     if (emitNode(emitter, frame.node, own)) {
-      const children = childrenOf(frame.node);
+      const children = shownChildren(childrenOf(frame.node));
       for (let i = children.length - 1; i >= 0; i -= 1) {
         stack.push({ node: children[i], container: own });
       }
@@ -209,11 +190,11 @@ function emitTree(emitter: IEmitter, root: Nodes): void {
   }
 }
 
-function sortedByStart(tokens: IVisibleToken[]): IVisibleToken[] {
+function sortedByStart(tokens: VisibleToken[]): VisibleToken[] {
   const ordered = tokens.every(
     (t, i) => i === 0 || tokens[i - 1].start <= t.start
   );
-  return ordered ? tokens : tokens.sort((a, b) => a.start - b.start);
+  return ordered ? tokens : tokens.sort(byStart);
 }
 
 /**
@@ -224,7 +205,7 @@ function sortedByStart(tokens: IVisibleToken[]): IVisibleToken[] {
 export function visibleTokens(
   ctx: IVisibleContext,
   root: Nodes
-): IVisibleToken[] {
+): VisibleToken[] {
   const emitter: IEmitter = { ctx, out: [], lastMath: 0 };
   emitTree(emitter, root);
   return sortedByStart(emitter.out);

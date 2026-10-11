@@ -45,7 +45,7 @@ export interface IContainer {
   readonly definition: string | null;
 }
 
-export type IVisibleToken =
+export type VisibleToken =
   | {
       readonly kind: 'char';
       readonly char: string;
@@ -77,7 +77,7 @@ export interface IAnalysis {
   readonly orphans: readonly INoteDefinition[];
   readonly containers: readonly IContainer[];
   /** Rendered text in document order, mapped back to the source. */
-  readonly visible: readonly IVisibleToken[];
+  readonly visible: readonly VisibleToken[];
   /** Ranges that must stay whole, such as code spans, math, HTML and images. */
   readonly atoms: readonly IRange[];
   /** Math ranges as JupyterLab sees them. */
@@ -87,4 +87,6 @@ export interface IAnalysis {
   readonly spans: ReadonlyMap<Text, readonly ICharSpan[]>;
   /** Number of references (from anywhere) per note identifier. */
   readonly referenceCounts: ReadonlyMap<string, number>;
+  /** Source range of every reference, per note identifier. */
+  readonly referenceSites: ReadonlyMap<string, readonly IRange[]>;
 }

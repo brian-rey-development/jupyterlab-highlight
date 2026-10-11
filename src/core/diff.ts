@@ -1,4 +1,5 @@
 import { commonPrefix, commonSuffix, Matches, matchSequences } from './myers';
+import { byRange } from './range';
 
 export interface IEdit {
   readonly start: number;
@@ -97,14 +98,42 @@ export function diffText(before: string, after: string): IEdit[] {
 }
 
 /**
- * Apply non-overlapping edits expressed against the same base text.
- * Insertions at one offset end up in reverse order of the list, the same
- * as applying them one by one from the end of the text.
+ * Sort edits by (start, end) and merge those that overlap or share a start,
+ * so that no two edits begin at the same offset and the result is the same
+ * whichever way they are applied. Merged edits cover both ranges and write
+ * their texts in list order.
+ */
+export function coalesceEdits(edits: readonly IEdit[]): IEdit[] {
+  const sorted = edits
+    .map((edit, order) => ({ edit, order }))
+    .sort((a, b) => byRange(a.edit, b.edit) || a.order - b.order)
+    .map(item => item.edit);
+  const out: IEdit[] = [];
+  for (const edit of sorted) {
+    const last = out[out.length - 1];
+    if (last && (edit.start < last.end || edit.start === last.start)) {
+      out[out.length - 1] = {
+        start: last.start,
+        end: Math.max(last.end, edit.end),
+        text: last.text + edit.text
+      };
+    } else {
+      out.push(edit);
+    }
+  }
+  return out;
+}
+
+/**
+ * Apply edits expressed against the same base text. They are applied in
+ * ascending order of (start, end), and edits that tie keep the order of the
+ * list, so insertions at one offset read in list order. Use
+ * `coalesceEdits` first when the list may overlap.
  */
 export function applyEdits(text: string, edits: readonly IEdit[]): string {
   const ordered = edits
     .map((edit, order) => ({ edit, order }))
-    .sort((a, b) => a.edit.start - b.edit.start || b.order - a.order);
+    .sort((a, b) => byRange(a.edit, b.edit) || a.order - b.order);
   const parts: string[] = [];
   let at = 0;
   for (const { edit } of ordered) {

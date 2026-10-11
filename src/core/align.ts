@@ -1,5 +1,5 @@
 import { matchSequences } from './myers';
-import type { IVisibleToken } from './model';
+import type { VisibleToken } from './model';
 import type { IRange } from './range';
 import { WHITESPACE } from './syntax';
 
@@ -36,7 +36,7 @@ function renderedKey(char: RenderedChar): string | null {
   return WHITESPACE.test(char) ? null : char;
 }
 
-function visibleKey(token: IVisibleToken): string | null {
+function visibleKey(token: VisibleToken): string | null {
   if (token.kind === 'opaque') {
     return OPAQUE_KEY;
   }
@@ -53,7 +53,7 @@ function visibleKey(token: IVisibleToken): string | null {
  */
 export function alignRendered(
   rendered: readonly RenderedChar[],
-  visible: readonly IVisibleToken[],
+  visible: readonly VisibleToken[],
   maxDistance?: number
 ): Int32Array | null {
   const a = keyed(rendered, renderedKey);
@@ -72,11 +72,14 @@ export type MappingFailure = 'blank' | 'unmatched';
 function firstMatched(
   rendered: readonly RenderedChar[],
   map: Int32Array,
-  visible: readonly IVisibleToken[],
+  visible: readonly VisibleToken[],
   indices: Iterable<number>
 ): number | MappingFailure {
   for (const index of indices) {
-    if (rendered[index] !== null && WHITESPACE.test(rendered[index] ?? '')) {
+    const char = rendered[index];
+    const blank = char !== null && WHITESPACE.test(char);
+    const inert = char === null && map[index] < 0;
+    if (blank || inert) {
       continue;
     }
     const matched = map[index];
@@ -101,13 +104,15 @@ function* descending(from: number, to: number): Generator<number> {
 
 /**
  * Source range covered by the rendered characters `first..last`
- * (inclusive). Blank characters at either end are ignored; the outermost
- * non blank characters must both be matched, otherwise mapping fails.
+ * (inclusive). Blank characters at either end are ignored, and so are
+ * opaque elements nothing in the source corresponds to, such as images and
+ * checkboxes; the outermost remaining characters must both be matched,
+ * otherwise mapping fails.
  */
 export function mapRenderedRange(
   rendered: readonly RenderedChar[],
   map: Int32Array,
-  visible: readonly IVisibleToken[],
+  visible: readonly VisibleToken[],
   first: number,
   last: number
 ): IRange | MappingFailure {

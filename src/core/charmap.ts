@@ -19,6 +19,8 @@ const CHARACTER_REFERENCE =
 const REPLACEMENT_CHARACTER = '�';
 const MAX_CODE_POINT = 0x10ffff;
 const MAX_REFERENCE_LENGTH = 48;
+const TAB = '\t';
+const TAB_WIDTH = 4;
 const DECIMAL = 10;
 const HEXADECIMAL = 16;
 
@@ -87,6 +89,28 @@ function literalStep(source: string, at: number, char: string): IStep | null {
     : null;
 }
 
+const LINE_PREFIX = /[ \t]*(?:>[ \t]?)*[ \t]*/y;
+const LINE_ENDS = new Set(['\n', '\r']);
+
+/*
+ * Quote markers and indentation at the start of a continuation line carry
+ * no text. A `>` there is always a marker, as a literal one is escaped, so
+ * the prefix is skipped before looking for the next character.
+ */
+function prefixStep(
+  source: string,
+  at: number,
+  value: string,
+  index: number
+): IStep | null {
+  const afterBreak =
+    LINE_ENDS.has(source[at - 1] ?? '') &&
+    LINE_ENDS.has(value[index - 1] ?? '');
+  LINE_PREFIX.lastIndex = at;
+  const length = afterBreak ? (LINE_PREFIX.exec(source)?.[0].length ?? 0) : 0;
+  return length > 0 ? { spans: [], next: at + length } : null;
+}
+
 function stepAt(
   source: string,
   at: number,
@@ -94,27 +118,36 @@ function stepAt(
   index: number
 ): IStep | null {
   const char = value[index];
-  if (source[at] === '&') {
-    const reference = referenceStep(source, at, value, index);
-    if (reference) {
-      return reference;
-    }
+  const reference =
+    source[at] === '&' ? referenceStep(source, at, value, index) : null;
+  return (
+    prefixStep(source, at, value, index) ??
+    reference ??
+    escapeStep(source, at, char) ??
+    literalStep(source, at, char)
+  );
+}
+
+function tabStep(source: string, at: number, value: string, index: number) {
+  if (source[at] !== TAB || value[index] !== ' ') {
+    return null;
   }
-  const escape = escapeStep(source, at, char);
-  if (escape) {
-    return escape;
+  let count = 0;
+  while (count < TAB_WIDTH && value[index + count] === ' ') {
+    count += 1;
   }
-  return literalStep(source, at, char);
+  const span = { start: at, end: at + 1, literal: true };
+  return { spans: Array.from({ length: count }, () => span), next: at + 1 };
 }
 
 function mapWith(
   within: IRange,
-  value: string,
+  length: number,
   stepOf: (at: number, index: number) => IStep | null
 ): ICharSpan[] | null {
   const spans: ICharSpan[] = [];
   let at = within.start;
-  while (spans.length < value.length) {
+  while (spans.length < length) {
     if (at >= within.end) {
       return null;
     }
@@ -136,21 +169,56 @@ export function mapValue(
   within: IRange,
   value: string
 ): ICharSpan[] | null {
-  return mapWith(within, value, (at, index) =>
+  return mapWith(within, value.length, (at, index) =>
     stepAt(source, at, value, index)
   );
 }
 
+function literalMap(
+  source: string,
+  within: IRange,
+  value: string,
+  skipped: number
+): ICharSpan[] | null {
+  const spans = mapWith(within, value.length - skipped, (at, index) => {
+    const char = value[index + skipped];
+    return (
+      literalStep(source, at, char) ??
+      tabStep(source, at, value, index + skipped)
+    );
+  });
+  const virtual = { start: within.start, end: within.start, literal: false };
+  return spans && [...Array.from({ length: skipped }, () => virtual), ...spans];
+}
+
+/*
+ * A tab that a container marker only partly consumes shows up in the node
+ * value as spaces: those after the marker belong to the node but sit before
+ * its first source offset, so they map to an empty span at its start.
+ */
+function leadingSpaces(value: string): number {
+  let count = 0;
+  while (count < TAB_WIDTH - 1 && value[count] === ' ') {
+    count += 1;
+  }
+  return count;
+}
+
 /**
  * Like `mapValue` for values that are literal source text, such as code,
- * where `&amp;` and `\d` mean exactly what they say.
+ * where `&amp;` and `\d` mean exactly what they say. Null when the value
+ * cannot be found in order inside `within`.
  */
 export function mapLiteral(
   source: string,
   within: IRange,
   value: string
 ): ICharSpan[] | null {
-  return mapWith(within, value, (at, index) =>
-    literalStep(source, at, value[index])
-  );
+  for (let skipped = 0; skipped <= leadingSpaces(value); skipped += 1) {
+    const spans = literalMap(source, within, value, skipped);
+    if (spans !== null) {
+      return spans;
+    }
+  }
+  return null;
 }

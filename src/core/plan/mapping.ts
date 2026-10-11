@@ -1,4 +1,4 @@
-import type { IEdit } from '../diff';
+import { coalesceEdits, IEdit } from '../diff';
 
 export interface IEditMapper {
   /** Map an offset; insertions at the offset push starts right. */
@@ -33,7 +33,7 @@ function countWhile(
  * logarithmic time per query so large edit sets stay cheap to verify.
  */
 export function editMapper(edits: readonly IEdit[]): IEditMapper {
-  const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end);
+  const sorted = coalesceEdits(edits);
   const shifts = [0];
   sorted.forEach(e => shifts.push(shifts[shifts.length - 1] + delta(e)));
   return {

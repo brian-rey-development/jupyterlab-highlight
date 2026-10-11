@@ -43,20 +43,28 @@ function noteDefinitions(
   return out;
 }
 
-function countReferences(
+function addSite(sites: Map<string, IRange[]>, id: string, range: IRange) {
+  const known = sites.get(id);
+  if (known) {
+    known.push(range);
+  } else {
+    sites.set(id, [range]);
+  }
+}
+
+function referenceSites(
   refs: readonly FootnoteReference[],
   drafts: readonly IHighlightDraft[]
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  const bump = (id: string) => counts.set(id, (counts.get(id) ?? 0) + 1);
-  refs.forEach(ref => bump(ref.identifier));
+): Map<string, IRange[]> {
+  const sites = new Map<string, IRange[]>();
+  refs.forEach(ref => addSite(sites, ref.identifier, nodeRange(ref)));
   const nodeStarts = new Set(refs.map(ref => nodeRange(ref).start));
   for (const { note } of drafts) {
     if (note && !nodeStarts.has(note.ref.start)) {
-      bump(note.identifier);
+      addSite(sites, note.identifier, note.ref);
     }
   }
-  return counts;
+  return sites;
 }
 
 export function analyzeNotes(
@@ -68,11 +76,14 @@ export function analyzeNotes(
   drafts: readonly IHighlightDraft[]
 ) {
   const definitions = noteDefinitions(source, index.definitions);
-  const referenceCounts = countReferences(index.refs, drafts);
+  const sites = referenceSites(index.refs, drafts);
+  const referenceCounts = new Map(
+    [...sites].map(([id, list]) => [id, list.length])
+  );
   const orphans = [...definitions.values()].filter(
     d => !referenceCounts.get(d.identifier)
   );
-  return { definitions, orphans, referenceCounts };
+  return { definitions, orphans, referenceCounts, referenceSites: sites };
 }
 
 /** Every definition node of the given identifiers, duplicates included. */

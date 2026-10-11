@@ -38,7 +38,12 @@ function indexRuns(runs: readonly IRun[]): RunIndex {
   const index = new Map<string, number[]>();
   runs.forEach((run, i) => {
     const key = lengthKey(run.line, run.end - run.start);
-    index.set(key, [...(index.get(key) ?? []), i]);
+    const known = index.get(key);
+    if (known) {
+      known.push(i);
+    } else {
+      index.set(key, [i]);
+    }
   });
   return index;
 }

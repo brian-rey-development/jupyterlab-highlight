@@ -159,3 +159,56 @@ describe('visible text', () => {
     expect(slices).toEqual(['a', ' ', '\\*', ' ', '&amp;', ' ', 'c']);
   });
 });
+
+describe('highlight text across breaks', () => {
+  it.each([
+    ['hard break with spaces', '==a  \nb==', 'a b'],
+    ['hard break with backslash', '==a\\\nb==', 'a b'],
+    ['soft break', '==a\nb==', 'a b'],
+    ['crlf hard break', '==a  \r\nb==', 'a b'],
+    ['no break', '==ab==', 'ab']
+  ])('%s reads as one space', (_, source, text) => {
+    expect(analyze(source).highlights[0].text).toBe(text);
+  });
+});
+
+describe('characters after quote markers', () => {
+  it('maps an escaped marker to the escape, not to the quote prefix', () => {
+    const source = '> a\n> \\> b';
+    const token = analyze(source).visible.find(
+      t => t.kind === 'char' && t.char === '>'
+    );
+    expect([token?.start, token?.end]).toEqual([6, 8]);
+  });
+
+  it('maps text after nested prefixes and indentation', () => {
+    const source = '> - a\n>   b\n>   \\> c';
+    const text = analyze(source).visible.flatMap(t =>
+      t.kind === 'char' ? [source.slice(t.start, t.end)] : []
+    );
+    expect(text.join('')).toBe('a\nb\n\\> c');
+  });
+});
+
+describe('inline elements the sanitizer drops', () => {
+  const textOf = (source: string) =>
+    analyze(source)
+      .visible.map(t => (t.kind === 'char' ? t.char : ''))
+      .join('');
+
+  it('hides script and style content inside a paragraph', () => {
+    expect(textOf('x <script>evil</script>evil')).toBe('x evil');
+    expect(textOf('x <style>a{}</style>after')).toBe('x after');
+    expect(textOf('x <SCRIPT type="a">evil</SCRIPT>after')).toBe('x after');
+  });
+
+  it('maps a selection to the text after the script, not inside it', () => {
+    const source = 'x <script>evil</script>evil';
+    const letter = analyze(source).visible.find(t => t.start > 2);
+    expect(letter?.start).toBe(source.length - 4);
+  });
+
+  it('keeps template text, as the sanitizer keeps it', () => {
+    expect(textOf('x <template>kept</template>')).toBe('x kept');
+  });
+});

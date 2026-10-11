@@ -1,7 +1,7 @@
 import { applyEdits, IEdit } from './diff';
+import { attachedDefinitions, orphanEscapes } from './renderview';
 import type { IAnalysis, IHighlight } from './model';
-import { definitionRanges } from './noteindex';
-import { containsRange, IRange } from './range';
+import { containsRange } from './range';
 import { MARKER } from './syntax';
 
 export const MARK_CLASS = 'jp-hl';
@@ -17,7 +17,6 @@ const HIGHLIGHT_TAGS = new RegExp(
   `${OPEN_TAG_HEAD}${CLASS_NAME}${OPEN_TAG_TAIL}|${CLOSE_TAG}`,
   'g'
 );
-const ESCAPE = '\\';
 
 /** Cheap test used to skip the parser for sources without any syntax. */
 export function mayContainSyntax(source: string): boolean {
@@ -48,22 +47,6 @@ function openTag(analysis: IAnalysis, h: IHighlight): string {
 
 export function stripHighlightTags(html: string): string {
   return html.replace(HIGHLIGHT_TAGS, '');
-}
-
-function attachedDefinitions(analysis: IAnalysis): IRange[] {
-  const attached = new Set(
-    analysis.highlights.flatMap(h => (h.note ? [h.note.identifier] : []))
-  );
-  return definitionRanges(analysis, attached);
-}
-
-function orphanEscapes(analysis: IAnalysis): IEdit[] {
-  const orphans = new Set(analysis.orphans.map(def => def.identifier));
-  return definitionRanges(analysis, orphans).map(range => ({
-    start: range.start,
-    end: range.start,
-    text: ESCAPE
-  }));
 }
 
 function highlightEdits(analysis: IAnalysis, h: IHighlight): IEdit[] {

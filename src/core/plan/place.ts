@@ -1,6 +1,6 @@
 import type { IEdit } from '../diff';
 import type { IAnalysis, IHighlight, INoteLink } from '../model';
-import { IRange, overlaps } from '../range';
+import { byStart, IRange, overlaps } from '../range';
 import { MARKER, noteReference, openMarker } from '../syntax';
 import { removalChange, syntaxEdits, wholeRange } from './edits';
 import { editMapper, IEditMapper } from './mapping';
@@ -22,7 +22,7 @@ export interface IStyle {
 }
 
 export function removalEdits(highlights: readonly IHighlight[]): IEdit[] {
-  return highlights.flatMap(syntaxEdits).sort((a, b) => a.start - b.start);
+  return highlights.flatMap(syntaxEdits).sort(byStart);
 }
 
 export function mergedTarget(

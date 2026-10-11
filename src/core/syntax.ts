@@ -10,7 +10,11 @@ export const HORIZONTAL_SPACE = new Set([' ', '\t']);
 
 const COLOR_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const COLOR_PREFIX = /^([a-z][a-z0-9-]{0,31}):(?=\S)/;
-const NOTE_LABEL = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** Longest label `isNoteLabel` accepts, prefix and counter included. */
+export const MAX_NOTE_LABEL_LENGTH = 64;
+const NOTE_LABEL = new RegExp(
+  `^[A-Za-z0-9][A-Za-z0-9_-]{0,${MAX_NOTE_LABEL_LENGTH - 1}}$`
+);
 const DANGLING_REF = /^\[\^([^\]\s^]+)\](?![:([])/;
 
 export function isColorName(value: unknown): value is string {

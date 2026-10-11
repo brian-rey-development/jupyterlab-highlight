@@ -1,7 +1,8 @@
-import { applyEdits, IEdit } from '../diff';
+import { applyEdits, coalesceEdits, IEdit } from '../diff';
 import { delimiterRunSignature } from '../flanking';
 import type { IAnalysis, IHighlight } from '../model';
 import { tryAnalyze } from '../safe';
+import { byStart } from '../range';
 import { structureSignature } from '../signature';
 import { editMapper, IEditMapper } from './mapping';
 import { mathUnchanged } from './mathguard';
@@ -90,7 +91,7 @@ function expectedHighlights(
   const kept = before.highlights
     .filter(h => !touched.has(h.index))
     .map(h => expectationOf(mapper, h));
-  return [...kept, ...added].sort((a, b) => a.start - b.start);
+  return [...kept, ...added].sort(byStart);
 }
 
 function exactly(
@@ -113,11 +114,12 @@ function exactly(
  */
 export function verifyEdit(
   before: IAnalysis,
-  edits: readonly IEdit[],
+  requested: readonly IEdit[],
   touched: ReadonlySet<number>,
   added: readonly IExpectedHighlight[],
   keepStructure = true
 ): Verification {
+  const edits = coalesceEdits(requested);
   const source = applyEdits(before.source, edits);
   const after = tryAnalyze(source);
   if (after === null) {
