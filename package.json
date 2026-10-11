@@ -12,9 +12,9 @@
         "markdown",
         "study"
     ],
-    "homepage": "https://github.com/OWNER/jupyterlab-highlight",
+    "homepage": "https://github.com/brian-rey-development/jupyterlab-highlight",
     "bugs": {
-        "url": "https://github.com/OWNER/jupyterlab-highlight/issues"
+        "url": "https://github.com/brian-rey-development/jupyterlab-highlight/issues"
     },
     "license": "BSD-3-Clause",
     "author": {
@@ -33,7 +33,7 @@
     "style": "style/index.css",
     "repository": {
         "type": "git",
-        "url": "https://github.com/OWNER/jupyterlab-highlight.git"
+        "url": "https://github.com/brian-rey-development/jupyterlab-highlight.git"
     },
     "scripts": {
         "build": "pnpm build:lib && pnpm build:labextension:dev",

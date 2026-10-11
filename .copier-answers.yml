@@ -12,6 +12,6 @@ labextension_name: jupyterlab-highlight
 project_short_description: Highlight markdown in color and attach notes, in notebooks
     and markdown files.
 python_name: jupyterlab_highlight
-repository: https://github.com/OWNER/jupyterlab-highlight
+repository: https://github.com/brian-rey-development/jupyterlab-highlight
 test: true
 

@@ -7,7 +7,7 @@ The JavaScript side uses [pnpm](https://pnpm.io) with Node.js 20 or newer, and t
 ## Development install
 
 ```bash
-git clone https://github.com/OWNER/jupyterlab-highlight.git
+git clone https://github.com/brian-rey-development/jupyterlab-highlight.git
 cd jupyterlab-highlight
 
 pnpm install
